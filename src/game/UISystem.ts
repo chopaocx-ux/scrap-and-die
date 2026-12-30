@@ -1,6 +1,6 @@
 import { PET_COOLDOWN } from '../data/pets.ts';
 import { useGameStore } from '../store/useGameStore.ts';
-import type { Item, ModalKind, Volume } from '../types/index.ts';
+import type { Item, ModalKind, UpdateStatus, Volume } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
 import { clamp } from './constants.ts';
 import { getInteraction } from './HubActions.ts';
@@ -85,6 +85,10 @@ export const UISystem = {
       ownedPets: [...state.ownedPets],
       equippedPetId: state.equippedPetId,
     });
+  },
+
+  setUpdate(update: UpdateStatus) {
+    set({ update });
   },
 
   setVolume(volume: Volume) {

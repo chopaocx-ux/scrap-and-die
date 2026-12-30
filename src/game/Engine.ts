@@ -2,6 +2,7 @@ import { useGameStore } from '../store/useGameStore.ts';
 import { bgmForFloor, bossBgm } from '../data/bgm.ts';
 import { floorTitle, startFloors } from '../data/floors.ts';
 import type { VolumeKind } from '../types/index.ts';
+import { watchUpdate } from './AppUpdate.ts';
 import { AudioSystem } from './AudioSystem.ts';
 import { bossHit, steerBossShot, updateBossZones } from './BossSystem.ts';
 import { noteHeldItems } from './Codex.ts';
@@ -446,6 +447,7 @@ export function mountEngine(el: HTMLCanvasElement) {
   UISystem.setVolume(AudioSystem.volume);
   AudioSystem.preloadSe();
   const detach = attachInput();
+  const unwatch = watchUpdate();
   let raf = 0;
   let last = performance.now();
   const loop = (ts: number) => {
@@ -459,6 +461,7 @@ export function mountEngine(el: HTMLCanvasElement) {
   return () => {
     cancelAnimationFrame(raf);
     detach();
+    unwatch();
     AudioSystem.playBgm(null);
   };
 }

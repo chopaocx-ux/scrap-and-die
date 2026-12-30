@@ -1,6 +1,37 @@
+import { applyUpdate } from '../game/AppUpdate.ts';
 import { startGame } from '../game/Engine.ts';
 import { UISystem } from '../game/UISystem.ts';
 import { useGameStore } from '../store/useGameStore.ts';
+import type { UpdateStatus } from '../types/index.ts';
+
+const UPDATE_TEXT: Record<UpdateStatus, string> = {
+  idle: 'セーブデータは残ります',
+  available: '新しいバージョンがあります',
+  checking: '確認中',
+  loading: '読み込み中',
+  latest: '最新バージョンです',
+  done: 'アップデートしました',
+  failed: '確認できませんでした。通信環境を確かめてください',
+};
+
+function UpdateButton() {
+  const status = useGameStore(s => s.update);
+  const available = status === 'available';
+  const busy = status === 'checking' || status === 'loading';
+  const tone = available ? 'text-cyan-300' : status === 'failed' ? 'text-rose-400' : status === 'done' || status === 'latest' ? 'text-lime-300' : 'text-gray-400';
+  return (
+    <div className="absolute bottom-4 left-4 flex max-w-[60%] flex-col items-start gap-1.5 text-left">
+      <p role="status" className={`text-[11px] ${tone}`}>{UPDATE_TEXT[status]}</p>
+      <button
+        className={`retro-btn rounded px-3 py-1.5 text-xs disabled:opacity-60 ${available ? 'border-cyan-400! font-bold text-cyan-300' : 'text-gray-300 hover:text-cyan-300'}`}
+        disabled={busy}
+        onClick={() => void applyUpdate()}
+      >
+        {available ? 'アップデートする' : 'アップデート'}
+      </button>
+    </div>
+  );
+}
 
 export function TitleScreen() {
   const best = useGameStore(s => s.bestFloor);
@@ -21,6 +52,7 @@ export function TitleScreen() {
         </div>
         {best > 0 && <p className="mt-3 text-xs text-amber-300">最高到達 {best}F</p>}
       </div>
+      <UpdateButton />
       {/* 押し間違えないよう、開始ボタンから離して置く */}
       <button className="retro-btn absolute right-4 bottom-4 rounded px-3 py-1.5 text-xs text-gray-400 hover:text-rose-300" onClick={() => UISystem.openModal('reset')}>
         データ初期化

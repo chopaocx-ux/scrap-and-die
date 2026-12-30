@@ -59,13 +59,13 @@ export const DROP_RATES = {
 };
 
 /** 通常のドロップが固有ユニークになる確率。深い階でも上限で止める */
-export const legendRate = (floor: number) => Math.min(0.06, 0.006 + floor * 0.0012);
+export const legendRate = (floor: number) => Math.min(0.02, 0.002 + floor * 0.0004);
 /** ミミックのドロップと工具店の品がユニークになる確率 */
 export const BONUS_UNIQUE_RATE = 0.2;
 /** ボスのチェストの中身。残りはレアの工具と、1割の缶詰 */
 export const CHEST_RATES = {
-  mid: { legend: 0.05, unique: 0.25 },
-  major: { legend: 0.1, unique: 0.4 },
+  mid: { legend: 0.03, unique: 0.25 },
+  major: { legend: 0.06, unique: 0.4 },
 };
 
 /** 廃ロッカーや自販機は、その階に出る敵のドロップから選ぶ。新顔の敵ほど出やすい */

@@ -17,6 +17,8 @@ export type VolumeKind = 'bgm' | 'se';
 /** 音量（0〜100） */
 export type Volume = Record<VolumeKind, number>;
 export type GameMode = 'title' | 'play' | 'gameover';
+/** タイトル画面のアップデート確認の状態 */
+export type UpdateStatus = 'idle' | 'available' | 'checking' | 'loading' | 'latest' | 'done' | 'failed';
 
 export interface Point {
   x: number;

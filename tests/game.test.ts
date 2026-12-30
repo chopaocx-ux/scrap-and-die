@@ -38,6 +38,7 @@ const { loadSave, loadVolume, writeSave } = await import('../src/game/save.ts');
 const { state } = await import('../src/game/state.ts');
 const { frameScale, setCanvas, updateMouse } = await import('../src/game/view.ts');
 const { mouse } = await import('../src/game/state.ts');
+const { applyUpdate, buildId, watchUpdate } = await import('../src/game/AppUpdate.ts');
 
 setCanvas(fakeCanvas as unknown as HTMLCanvasElement);
 AudioSystem.init = () => {};
@@ -467,6 +468,7 @@ test('3枠以上の工具は階層に関係なく出にくく、枠が多いほ�
     assert.ok(r[2] > r[3] && r[3] > r[4] && r[4] > r[5]);
     const legend = legendRate(f);
     assert.ok(legend + (1 - legend) * (1 - r[0] - r[1]) < 0.2, `${f}Fのユニークが多すぎる`);
+    assert.ok(legend < r[3] + r[4] + r[5], `${f}Fの固有ユニークが3枠以上の工具より出やすい`);
   }
   const seen = [0, 0, 0, 0, 0, 0];
   for (let i = 0; i < 20000; i++) {
@@ -1537,4 +1539,62 @@ test('セーブデータはタイトル画面の確認を経たときだけ初�
   assert.deepEqual(useGameStore.getState().seenWeapons, []);
   assert.equal(loadVolume().bgm, 30);
   setVolume('bgm', before.bgm);
+});
+
+test('アップデートはセーブデータを残したまま、新しい版があるときだけ読み込み直す', async () => {
+  const page = (id: string) => `<link href="https://fonts.example/css" rel="stylesheet"><script type="module" crossorigin src="./assets/index-${id}.js"></script><link rel="stylesheet" crossorigin href="./assets/index-a.css">`;
+  state.storage[0] = ItemFactory.createWeapon(1, 'wrench', 'common');
+  state.bestFloor = 12;
+  writeSave();
+
+  let served = page('old');
+  const went: string[] = [];
+  const host = {
+    href: 'https://example.com/scrap-and-die/',
+    current: buildId(page('old')),
+    fetchPage: async () => {
+      if (!served) throw new Error('offline');
+      return served;
+    },
+    go: (url: string) => void went.push(url),
+    replace: () => {},
+  };
+  const status = () => useGameStore.getState().update;
+  const stop = watchUpdate(host);
+
+  await applyUpdate();
+  assert.equal(status(), 'idle', 'プレイ中に確認できた');
+  quitToTitle();
+  await applyUpdate();
+  assert.equal(status(), 'latest');
+  served = '';
+  await applyUpdate();
+  assert.equal(status(), 'failed');
+  served = '<p>メンテナンス中</p>';
+  await applyUpdate();
+  assert.equal(status(), 'failed');
+
+  served = page('new');
+  const pending = applyUpdate();
+  startGame();
+  await pending;
+  assert.equal(status(), 'available');
+  assert.equal(went.length, 0, 'プレイ中に読み込み直した');
+
+  quitToTitle();
+  const kept = saved.get('scrap-and-die:save:v1');
+  assert.equal(JSON.parse(kept!).bestFloor, 12);
+  await applyUpdate();
+  assert.equal(went.length, 1);
+  assert.equal(new URL(went[0]).pathname, '/scrap-and-die/');
+  assert.equal(saved.get('scrap-and-die:save:v1'), kept);
+  stop();
+
+  let cleaned = '';
+  const stop2 = watchUpdate({ ...host, href: went[0], current: buildId(served), replace: (url: string) => void (cleaned = url) });
+  assert.equal(status(), 'done');
+  assert.equal(cleaned, 'https://example.com/scrap-and-die/');
+  stop2();
+  Object.assign(state, { bestFloor: 0, storage: Array(STORAGE_SIZE).fill(null) });
+  writeSave();
 });

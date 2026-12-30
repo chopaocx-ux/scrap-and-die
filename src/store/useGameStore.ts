@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { DEFAULT_VOLUME } from '../data/bgm.ts';
-import type { GameMode, Item, ModalKind, Rarity, ShopEntry, SlotSource, Slots, Volume } from '../types/index.ts';
+import type { GameMode, Item, ModalKind, Rarity, ShopEntry, SlotSource, Slots, UpdateStatus, Volume } from '../types/index.ts';
 
 export interface Toast {
   id: number;
@@ -22,6 +22,7 @@ export const useGameStore = create(() => ({
   touch: false,
   volume: { ...DEFAULT_VOLUME } as Volume,
   bagOpen: false,
+  update: 'idle' as UpdateStatus,
 
   floor: 0,
   bestFloor: 0,
