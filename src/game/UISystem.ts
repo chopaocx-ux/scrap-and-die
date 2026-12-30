@@ -87,6 +87,10 @@ export const UISystem = {
     });
   },
 
+  setPageZoom(pageZoom: { x: number; y: number; scale: number } | null) {
+    if (pageZoom || useGameStore.getState().pageZoom) set({ pageZoom });
+  },
+
   setUpdate(update: UpdateStatus) {
     set({ update });
   },

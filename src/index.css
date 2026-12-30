@@ -4,8 +4,23 @@
 /* スマホ横画面（高さの低い画面） */
 @custom-variant short (@media (max-height: 500px));
 
+html {
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+/* touch-action は overflow を持つ親で途切れるので、すべての要素に付ける。スクロールする欄は touch-pan-y で上書きする */
+@layer base {
+  * { touch-action: none; }
+}
+/* 万一拡大されたときは、指でつまんで戻せるようにする */
+html[data-zoomed], html[data-zoomed] * {
+  touch-action: manipulation !important;
+}
 body {
   margin: 0;
+  touch-action: none;
   background-color: #0a0708;
   color: #f3f4f6;
   font-family: 'DotGothic16', monospace;

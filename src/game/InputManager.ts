@@ -225,11 +225,79 @@ export function cancelFloorMove() {
   state.stairsCd = 1.4;
 }
 
+const VIEWPORT = 'width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+const isPageZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01;
+let resetTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** iOS の Safari は、viewport の指定を書き直すと拡大が解けることがある */
+export function resetPageZoom() {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (!meta) return;
+  clearTimeout(resetTimer);
+  meta.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
+  resetTimer = setTimeout(() => {
+    meta.content = VIEWPORT;
+    window.scrollTo(0, 0);
+  }, 50);
+}
+
+/** クリックを使わず、Pointer Events だけで操作する場所 */
+function ownsTouch(target: EventTarget | null) {
+  if (target === canvas) return true;
+  const el = target instanceof Element ? target : null;
+  if (!el) return false;
+  if (el.closest('[data-touch-owned]')) return true;
+  // ロッカーの枠は一覧のスクロールにも使う
+  return !!el.closest('[data-slot-source]') && !el.closest('.touch-pan-y');
+}
+
+/** スティックとスキルを同時に触っても、ブラウザがピンチ操作と受け取らないようにする */
+function lockPageZoom(signal: AbortSignal) {
+  const opt = { passive: false, signal };
+  let recovering = false;
+  const stop = (e: Event) => {
+    if (!recovering && e.cancelable) e.preventDefault();
+  };
+
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) document.addEventListener(type, stop, opt);
+  document.addEventListener('touchstart', e => {
+    // 触り始めた時点で拡大されていたときだけ、つまんで戻す操作を通す
+    if (e.touches.length === e.changedTouches.length) recovering = state.touch && isPageZoomed();
+    if (ownsTouch(e.target)) stop(e);
+  }, opt);
+  document.addEventListener('touchmove', e => {
+    const scale = (e as TouchEvent & { scale?: number }).scale ?? 1;
+    if (e.touches.length > 1 || scale !== 1 || ownsTouch(e.target)) stop(e);
+  }, opt);
+  // touchstart を止めた場所でも音が鳴り出すようにする
+  document.addEventListener('touchend', () => { if (AudioSystem.ctx) AudioSystem.init(); }, { signal });
+
+  const view = window.visualViewport;
+  if (!view) return;
+  let tried = false;
+  const sync = () => {
+    const zoomed = state.touch && isPageZoomed();
+    document.documentElement.toggleAttribute('data-zoomed', zoomed);
+    UISystem.setPageZoom(zoomed ? { x: view.offsetLeft + view.width / 2, y: view.offsetTop + view.height / 2, scale: view.scale } : null);
+    if (zoomed && !tried) resetPageZoom();
+    tried = zoomed;
+  };
+  view.addEventListener('resize', sync, { signal });
+  view.addEventListener('scroll', sync, { signal });
+  sync();
+  signal.addEventListener('abort', () => {
+    clearTimeout(resetTimer);
+    document.querySelector<HTMLMetaElement>('meta[name="viewport"]')?.setAttribute('content', VIEWPORT);
+    document.documentElement.removeAttribute('data-zoomed');
+  });
+}
+
 export function attachInput() {
   const ac = new AbortController();
   const opt = { signal: ac.signal };
   if (window.matchMedia('(pointer: coarse)').matches) UISystem.setTouch();
 
+  lockPageZoom(ac.signal);
   window.addEventListener('resize', resizeCanvas, opt);
   window.addEventListener('pointerdown', onPointerDown, opt);
   window.addEventListener('pointermove', onPointerMove, opt);

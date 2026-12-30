@@ -1,4 +1,5 @@
 import { affixRows } from '../data/affixes.ts';
+import { resetPageZoom } from '../game/InputManager.ts';
 import { ItemIcon } from './ItemIcon.tsx';
 import { useGameStore } from '../store/useGameStore.ts';
 
@@ -9,6 +10,23 @@ export function Toasts() {
       {toasts.map(t => (
         <div key={t.id} className={`retro-panel rounded px-3 py-1 text-xs whitespace-nowrap sm:text-sm ${t.cls}`}>{t.msg}</div>
       ))}
+    </div>
+  );
+}
+
+/** ブラウザにページを拡大されたまま戻らないときの案内。見えている範囲の真ん中に出す */
+export function ZoomGuard() {
+  const z = useGameStore(s => s.pageZoom);
+  if (!z) return null;
+  return (
+    <div
+      role="alert"
+      className="retro-panel fixed z-[70] flex flex-col items-center gap-2 rounded-lg px-5 py-3 text-center whitespace-nowrap"
+      style={{ left: z.x, top: z.y, transform: `translate(-50%, -50%) scale(${1 / z.scale})` }}
+    >
+      <p className="text-sm text-yellow-300">画面が拡大されています</p>
+      <button className="retro-btn rounded px-5 py-2 text-sm text-gray-100" onClick={resetPageZoom}>元に戻す</button>
+      <p className="text-[11px] text-gray-300">戻らないときは2本指でつまんでください</p>
     </div>
   );
 }

@@ -36,6 +36,7 @@ export function TouchControls() {
         </button>
         <button
           className="pointer-events-auto relative flex h-24 w-24 touch-none flex-col items-center justify-center overflow-hidden rounded-full border-4 border-yellow-400/80 bg-black/50 text-3xl short:h-32 short:w-32 short:text-4xl"
+          data-touch-owned=""
           aria-label={item?.category === 'consumable' ? '食べる' : '工具スキル'}
           onPointerDown={e => {
             e.currentTarget.setPointerCapture(e.pointerId);

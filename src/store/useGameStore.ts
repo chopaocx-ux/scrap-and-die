@@ -23,6 +23,8 @@ export const useGameStore = create(() => ({
   volume: { ...DEFAULT_VOLUME } as Volume,
   bagOpen: false,
   update: 'idle' as UpdateStatus,
+  /** ブラウザにページを拡大されたときの、見えている範囲 */
+  pageZoom: null as { x: number; y: number; scale: number } | null,
 
   floor: 0,
   bestFloor: 0,

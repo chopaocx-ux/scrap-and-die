@@ -4,7 +4,7 @@ import { Hotbar } from './components/Hotbar.tsx';
 import { HudTop } from './components/HudTop.tsx';
 import { InventoryGrid } from './components/InventoryGrid.tsx';
 import { Modals } from './components/modals/Modals.tsx';
-import { DragGhost, Toasts, Tooltip } from './components/Overlays.tsx';
+import { DragGhost, Toasts, Tooltip, ZoomGuard } from './components/Overlays.tsx';
 import { PortraitGuard } from './components/PortraitGuard.tsx';
 import { GameOverScreen, TitleScreen } from './components/Screens.tsx';
 import { TouchControls } from './components/TouchControls.tsx';
@@ -34,6 +34,7 @@ export default function App() {
       <Tooltip />
       <DragGhost />
       <PortraitGuard />
+      <ZoomGuard />
     </>
   );
 }
