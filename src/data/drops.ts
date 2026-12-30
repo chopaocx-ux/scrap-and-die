@@ -51,6 +51,13 @@ export const DROPS: Record<EnemyKind | BossKind, DropTable> = {
   core: [['laser', 5], ['turret', 3], ['coil', 3], ['crane', 3]],
 };
 
+/** 工具と缶詰が落ちる確率。敵と廃ロッカーは1回の抽選でどちらか一方だけ落とす */
+export const DROP_RATES = {
+  enemy: { weapon: 0.16, can: 0.05 },
+  crate: { can: 0.065 },
+  locker: { weapon: 0.3, can: 0.2 },
+};
+
 /** 廃ロッカーや自販機は、その階に出る敵のドロップから選ぶ。新顔の敵ほど出やすい */
 export function floorDrops(floor: number): DropTable {
   const f = Math.max(1, floor);

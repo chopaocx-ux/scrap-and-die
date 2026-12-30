@@ -1,5 +1,5 @@
 import { bossForFloor } from '../data/bosses.ts';
-import { DROPS } from '../data/drops.ts';
+import { DROPS, DROP_RATES } from '../data/drops.ts';
 import { HUB_RESIDENTS } from '../data/hub.ts';
 import { PET_CATALOG, PET_GACHA_COST, getPetDef } from '../data/pets.ts';
 import { WEAPON_TEMPLATES } from '../data/weapons.ts';
@@ -330,8 +330,9 @@ function openScrapLocker(chest: Chest) {
   }
   CombatSystem.dropHealOrb(chest.x, chest.y);
   const r = Math.random();
-  if (r < 0.22) EntitySystem.spawnDrop(chest.x, chest.y, 'item', ItemFactory.createWeapon(Math.max(1, chest.floor)));
-  else if (r < 0.5) EntitySystem.spawnDrop(chest.x, chest.y, 'item', ItemFactory.createFood(Math.max(1, chest.floor)));
+  const { weapon, can } = DROP_RATES.locker;
+  if (r < weapon) EntitySystem.spawnDrop(chest.x, chest.y, 'item', ItemFactory.createWeapon(Math.max(1, chest.floor)));
+  else if (r < weapon + can) EntitySystem.spawnDrop(chest.x, chest.y, 'item', ItemFactory.createFood(Math.max(1, chest.floor)));
   UISystem.toast('廃ロッカーを開けた', 'text-amber-300');
 }
 

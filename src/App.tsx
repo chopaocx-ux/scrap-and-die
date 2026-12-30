@@ -25,8 +25,9 @@ export default function App() {
             {touch && <TouchControls />}
           </div>
         )}
-        <Modals />
+        {/* タイトルから開く図鑑や確認画面が手前に来るよう、先に置く */}
         {mode === 'title' && <TitleScreen />}
+        <Modals />
         {mode === 'gameover' && <GameOverScreen />}
         <Toasts />
       </GameFrame>

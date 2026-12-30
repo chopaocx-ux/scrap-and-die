@@ -1,4 +1,4 @@
-import { DROPS } from '../data/drops.ts';
+import { DROPS, DROP_RATES } from '../data/drops.ts';
 import type { BossKind, Door, Enemy, Item, Projectile, Prop, Trap, Weapon } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
 import { noteEnemy } from './Codex.ts';
@@ -303,8 +303,8 @@ export const CombatSystem = {
       } else if (state.floor !== FLOOR_TEST) {
         const r = Math.random();
         // ミミックは必ずレア以上の工具を落とす
-        const weaponDrop = mimic ? 1 : 0.34 / 3;
-        const foodDrop = 0.2 / 3;
+        const weaponDrop = mimic ? 1 : DROP_RATES.enemy.weapon;
+        const foodDrop = DROP_RATES.enemy.can;
         if (r < weaponDrop) {
           const w = ItemFactory.createWeapon(Math.max(1, state.floor), null, mimic ? (Math.random() < 0.35 ? 'unique' : 'rare') : null, DROPS[e.kind]);
           EntitySystem.spawnDrop(e.x, e.y, 'item', w);
@@ -347,7 +347,7 @@ export const CombatSystem = {
         AudioSystem.play('crateBreak');
         EntitySystem.spawnDebris(pr.x, pr.y, 10, ['#b45309', '#92400e', '#52525b'], true);
         if (state.floor !== FLOOR_TEST && Math.random() < 0.55 / 3) EntitySystem.spawnDrop(pr.x, pr.y, 'coin', { value: randInt(4, 10) });
-        if (state.floor !== FLOOR_TEST && Math.random() < 0.28 / 3) EntitySystem.spawnDrop(pr.x, pr.y, 'item', ItemFactory.createFood(Math.max(1, state.floor)));
+        if (state.floor !== FLOOR_TEST && Math.random() < DROP_RATES.crate.can) EntitySystem.spawnDrop(pr.x, pr.y, 'item', ItemFactory.createFood(Math.max(1, state.floor)));
         if (state.floor !== FLOOR_TEST && Math.random() < 0.066) {
           EntitySystem.spawnEnemy(pr.x, pr.y, Math.max(1, state.floor));
           UISystem.toast('木箱から何かが出てきた', 'text-amber-300');

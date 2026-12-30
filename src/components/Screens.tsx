@@ -4,8 +4,9 @@ import { useGameStore } from '../store/useGameStore.ts';
 
 export function TitleScreen() {
   const best = useGameStore(s => s.bestFloor);
+  const covered = useGameStore(s => s.modal !== null);
   return (
-    <div className="absolute inset-0 z-40 flex touch-pan-y overflow-y-auto bg-[#0b0b0d]/95 p-4 text-center">
+    <div inert={covered} className="absolute inset-0 z-40 flex touch-pan-y overflow-y-auto bg-[#0b0b0d]/95 p-4 text-center">
       <div className="m-auto flex flex-col items-center">
         <div className="hazard-bar mb-4 h-3 w-64 rounded-sm sm:w-96 short:mb-2 short:h-2" />
         <h1 className="mb-2 text-4xl font-bold tracking-widest text-yellow-400 drop-shadow-[0_4px_0_#be123c] sm:text-6xl short:mb-1 short:text-4xl">SCRAP &amp; DIE</h1>
@@ -20,6 +21,10 @@ export function TitleScreen() {
         </div>
         {best > 0 && <p className="mt-3 text-xs text-amber-300">最高到達 {best}F</p>}
       </div>
+      {/* 押し間違えないよう、開始ボタンから離して置く */}
+      <button className="retro-btn absolute right-4 bottom-4 rounded px-3 py-1.5 text-xs text-gray-400 hover:text-rose-300" onClick={() => UISystem.openModal('reset')}>
+        データ初期化
+      </button>
     </div>
   );
 }

@@ -18,7 +18,7 @@ import { ItemFactory } from './ItemFactory.ts';
 import { mpRegenMult, speedMult, statusMult, updatePassives } from './ModSystem.ts';
 import { Pathfinding } from './Pathfinding.ts';
 import { draw } from './RenderSystem.ts';
-import { clampVolume, loadSave, loadVolume, writeVolume } from './save.ts';
+import { clampVolume, clearSave, loadSave, loadVolume, writeVolume } from './save.ts';
 import { updateFields, updateShot } from './SkillSystem.ts';
 import { dragState, mouse, state } from './state.ts';
 import { UISystem } from './UISystem.ts';
@@ -106,6 +106,16 @@ export function quitToTitle() {
   UISystem.closeAllModals();
   UISystem.setMode('title');
   AudioSystem.playBgm(null);
+}
+
+/** タイトル画面の確認を経たときだけ、セーブデータを消す */
+export function resetSaveData() {
+  if (state.mode !== 'title' || state.modalOpen !== 'reset') return;
+  clearSave();
+  UISystem.syncProgress();
+  UISystem.closeAllModals(true);
+  AudioSystem.play('crateBreak');
+  UISystem.toast('セーブデータを初期化しました', 'text-gray-200');
 }
 
 export function setVolume(kind: VolumeKind, value: number) {
@@ -430,14 +440,7 @@ export function mountEngine(el: HTMLCanvasElement) {
   setCanvas(el);
   if (state.mode === 'title') {
     loadSave();
-    useGameStore.setState({
-      bestFloor: state.bestFloor,
-      clearedBoss: state.clearedBoss,
-      seenEnemies: [...state.seenEnemies],
-      seenWeapons: [...state.seenWeapons],
-      seenCans: [...state.seenCans],
-      ownedPets: [...state.ownedPets],
-    });
+    UISystem.syncProgress();
   }
   AudioSystem.setVolume(loadVolume());
   UISystem.setVolume(AudioSystem.volume);

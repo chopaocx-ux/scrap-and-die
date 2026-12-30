@@ -12,7 +12,7 @@ export type EnemyFamily = 'human' | 'machine' | 'armor';
 export type Element = 'none' | 'fire' | 'ice' | 'shock' | 'poison';
 export type TrapType = 'spike' | 'oil' | 'shock';
 export type SlotSource = 'hotbar' | 'bag' | 'storage' | 'petSlot';
-export type ModalKind = 'floor' | 'shop' | 'pet' | 'chest' | 'menu' | 'rack' | 'codex' | 'storage' | 'sound';
+export type ModalKind = 'floor' | 'shop' | 'pet' | 'chest' | 'menu' | 'rack' | 'codex' | 'storage' | 'sound' | 'reset';
 export type VolumeKind = 'bgm' | 'se';
 /** 音量（0〜100） */
 export type Volume = Record<VolumeKind, number>;

@@ -72,6 +72,21 @@ export const UISystem = {
     if (!dragState.active) writeSave();
   },
 
+  /** タイトル画面で見せる進行状況を写す */
+  syncProgress() {
+    set({
+      bestFloor: state.bestFloor,
+      clearedBoss: state.clearedBoss,
+      storage: [...state.storage],
+      storagePick: state.storagePick,
+      seenEnemies: [...state.seenEnemies],
+      seenWeapons: [...state.seenWeapons],
+      seenCans: [...state.seenCans],
+      ownedPets: [...state.ownedPets],
+      equippedPetId: state.equippedPetId,
+    });
+  },
+
   setVolume(volume: Volume) {
     set({ volume: { ...volume } });
   },

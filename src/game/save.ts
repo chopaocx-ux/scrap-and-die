@@ -59,6 +59,23 @@ export function loadSave() {
   }
 }
 
+/** 進行状況をすべて消して、初めて遊ぶときの状態に戻す。音量の設定は残す */
+export function clearSave() {
+  Object.assign(state, {
+    storage: Array(STORAGE_SIZE).fill(null), storagePick: null,
+    ownedPets: ['hound'], equippedPetId: 'hound',
+    bestFloor: 0, clearedBoss: 0, maxFloor: 0,
+    hubFoods: [], testRoomOpen: false,
+    seenEnemies: [], seenWeapons: [], seenCans: [],
+    hotbar: [], bag: [], petSlot: [null],
+  });
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // 保存できない環境では、もともと記録が残っていない
+  }
+}
+
 export const clampVolume = (v: number) => Math.min(100, Math.max(0, Math.round(v)));
 
 /** 音量の設定は、ゲームの進行とは別に保存する */

@@ -5,7 +5,7 @@ import { beforeEach, test } from 'node:test';
 // ブラウザの代わりになる最小限の部品
 const saved = new Map<string, string>();
 Object.defineProperty(globalThis, 'localStorage', {
-  value: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v) },
+  value: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k) },
 });
 const fakeCanvas = { clientWidth: 1280, clientHeight: 720, getContext: () => null, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
 Object.assign(globalThis, { document: { createElement: () => ({ ...fakeCanvas }) } });
@@ -20,7 +20,7 @@ const { InventoryDnD } = await import('../src/game/InventoryDnD.ts');
 const { CELL_PAD, FLOOR_TEST, MAP_H, MAP_W, TILE, TILE_FLOOR, TILE_RETURN, TILE_STAIRS, TILE_VOID, TILE_WALL, STORAGE_SIZE } = await import('../src/game/constants.ts');
 const { WEAPON_TEMPLATES } = await import('../src/data/weapons.ts');
 const { AFFIXES, AFFIX_POOL, affixFits, affixWeight, applyAffix, modCount, modLabels, slotRates } = await import('../src/data/affixes.ts');
-const { DROPS, dropSources, floorDrops } = await import('../src/data/drops.ts');
+const { DROPS, DROP_RATES, dropSources, floorDrops } = await import('../src/data/drops.ts');
 const { CANS, canDrops } = await import('../src/data/cans.ts');
 const { AQUARIUM_ENEMIES, ARCADE_ENEMIES, ENEMIES, PARK_ENEMIES, FAMILIES, enemyPool, enemyWeights, pickEnemy } = await import('../src/data/enemies.ts');
 const { TOOL_ART, itemArt } = await import('../src/data/toolArt.ts');
@@ -28,7 +28,7 @@ const { SKILLS, fireSkill } = await import('../src/game/SkillSystem.ts');
 const { PET_CATALOG, PET_COOLDOWN, PET_GACHA_COST } = await import('../src/data/pets.ts');
 type WeaponType = keyof typeof WEAPON_TEMPLATES;
 const { DungeonGen } = await import('../src/game/DungeonGen.ts');
-const { confirmFloorMove, enterFloor, quitToTitle, selectStartFloor, setVolume, startGame, update } = await import('../src/game/Engine.ts');
+const { confirmFloorMove, enterFloor, quitToTitle, resetSaveData, selectStartFloor, setVolume, startGame, update } = await import('../src/game/Engine.ts');
 const { EntitySystem } = await import('../src/game/EntitySystem.ts');
 const { getInteraction, openChestGacha, claimChestReward, equipPet, sellItem, givePetWeapon, takePetWeapon, rollPetGacha, transferStorage, storeAllFromBag, sortStorage } = await import('../src/game/HubActions.ts');
 const { useGameStore } = await import('../src/store/useGameStore.ts');
@@ -350,24 +350,34 @@ test('レベルアップしてもHPとSTは全回復しない', () => {
   assert.equal(p.mp, 10);
 });
 
-test('敵と木箱のドロップ率は以前の三分の一以下', () => {
+test('敵は缶詰より工具を落としやすく、木箱の缶詰とコインは控えめ', () => {
   enterFloor(1);
   state.pet = null;
   const real = Math.random;
+  const { weapon, can } = DROP_RATES.enemy;
+  assert.ok(weapon > can);
+  const items = () => state.drops.flatMap(d => (d.kind === 'item' ? [d.item.category] : []));
+  const kill = (roll: number) => {
+    Math.random = () => roll;
+    state.drops = [];
+    state.enemies = [];
+    EntitySystem.spawnEnemy(state.player.x + 40, state.player.y, 1, 'scrapper');
+    CombatSystem.damageEnemy(state.enemies[0], 1e6);
+    return items();
+  };
+  const smash = (roll: number) => {
+    Math.random = () => roll;
+    state.drops = [];
+    state.props = [{ x: state.player.x + 40, y: state.player.y, hp: 5, type: 'crate' }];
+    CombatSystem.damageProp(state.props[0], 10);
+    return items();
+  };
   try {
-    Math.random = () => 0.12;
-    state.drops = [];
-    state.enemies = [];
-    EntitySystem.spawnEnemy(state.player.x + 40, state.player.y, 1);
-    CombatSystem.damageEnemy(state.enemies[0], 1e6);
-    assert.equal(state.drops.filter(d => d.kind === 'item' && d.item.category === 'weapon').length, 0);
-
-    Math.random = () => 0.19;
-    state.drops = [];
-    state.enemies = [];
-    EntitySystem.spawnEnemy(state.player.x + 40, state.player.y, 1);
-    CombatSystem.damageEnemy(state.enemies[0], 1e6);
-    assert.equal(state.drops.filter(d => d.kind === 'item').length, 0);
+    assert.deepEqual(kill(weapon - 0.005), ['weapon']);
+    assert.deepEqual(kill(weapon + 0.005), ['consumable']);
+    assert.deepEqual(kill(weapon + can + 0.005), []);
+    assert.deepEqual(smash(DROP_RATES.crate.can - 0.005), ['consumable']);
+    assert.deepEqual(smash(DROP_RATES.crate.can + 0.005), []);
 
     Math.random = () => 0.5;
     state.drops = [];
@@ -1471,4 +1481,34 @@ test('やきとりとおでんを食べて植木を5回叩くと、テストル�
   assert.deepEqual(state.hubFoods, []);
   state.bestFloor = 0;
   writeSave();
+});
+
+test('セーブデータはタイトル画面の確認を経たときだけ初期化できる', () => {
+  const pet = PET_CATALOG.find(d => d.id !== 'hound')!.id;
+  state.storage[0] = ItemFactory.createWeapon(1, 'wrench', 'common');
+  Object.assign(state, { bestFloor: 12, clearedBoss: 10, ownedPets: ['hound', pet], equippedPetId: pet, hubFoods: ['oden'], testRoomOpen: true });
+  UISystem.renderInventory();
+  const before = loadVolume();
+  setVolume('bgm', 30);
+
+  UISystem.openModal('reset');
+  resetSaveData();
+  assert.equal(state.bestFloor, 12, 'プレイ中に初期化できた');
+  quitToTitle();
+  resetSaveData();
+  assert.equal(state.bestFloor, 12, '確認なしで初期化できた');
+
+  UISystem.openModal('reset');
+  resetSaveData();
+  assert.equal(state.modalOpen, null);
+  assert.equal(saved.has('scrap-and-die:save:v1'), false);
+  loadSave();
+  assert.deepEqual([state.bestFloor, state.clearedBoss, state.testRoomOpen, state.equippedPetId], [0, 0, false, 'hound']);
+  assert.deepEqual([state.ownedPets, state.hubFoods, state.seenEnemies, state.seenWeapons, state.seenCans], [['hound'], [], [], [], []]);
+  assert.equal(state.storage.length, STORAGE_SIZE);
+  assert.ok(state.storage.every(s => !s));
+  assert.equal(useGameStore.getState().bestFloor, 0);
+  assert.deepEqual(useGameStore.getState().seenWeapons, []);
+  assert.equal(loadVolume().bgm, 30);
+  setVolume('bgm', before.bgm);
 });

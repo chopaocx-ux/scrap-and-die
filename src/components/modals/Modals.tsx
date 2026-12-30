@@ -11,7 +11,7 @@ import { WEAPON_TEMPLATES } from '../../data/weapons.ts';
 import { PC_HELP, TOUCH_HELP } from '../../data/help.ts';
 import { floorBand, startFloors } from '../../data/floors.ts';
 import { StorageModal } from './StorageModal.tsx';
-import { confirmFloorMove, quitToTitle, selectStartFloor, setVolume } from '../../game/Engine.ts';
+import { confirmFloorMove, quitToTitle, resetSaveData, selectStartFloor, setVolume } from '../../game/Engine.ts';
 import { buyItem, claimChestReward, equipPet, equipTestWeapon, givePetWeapon, rollPetGacha, sellItem, takePetWeapon } from '../../game/HubActions.ts';
 import { ItemFactory } from '../../game/ItemFactory.ts';
 import type { AffixId, BossKind, CanType, EnemyKind, Item, SlotSource, VolumeKind, WeaponType } from '../../types/index.ts';
@@ -518,8 +518,27 @@ function CodexModal() {
   );
 }
 
+function ResetModal() {
+  return (
+    <Frame label="データの初期化">
+      <h3 className="text-xl font-bold tracking-wider text-rose-400">DATA RESET</h3>
+      <p className="text-xs leading-relaxed text-gray-200 sm:text-sm">
+        セーブデータを初期化しますか？<br />
+        到達記録・ロッカー・ペット・図鑑など、<br />すべての進行状況が消えます。
+      </p>
+      <p className="text-xs font-bold text-rose-400 sm:text-sm">⚠ 消したデータは元に戻せません</p>
+      <p className="text-[11px] text-gray-400">音量の設定は残ります</p>
+      <div className="mt-1 flex items-center justify-center gap-3">
+        <button autoFocus className={`${BTN} text-gray-300`} onClick={close}>やめる</button>
+        <button className={`${BTN} border-rose-500! font-bold text-rose-400`} onClick={resetSaveData}>初期化する</button>
+      </div>
+    </Frame>
+  );
+}
+
 export function Modals() {
   const modal = useGameStore(s => s.modal);
+  if (modal === 'reset') return <ResetModal />;
   if (modal === 'floor') return <FloorModal />;
   if (modal === 'shop') return <ShopModal />;
   if (modal === 'pet') return <PetModal />;
