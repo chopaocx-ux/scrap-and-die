@@ -878,6 +878,19 @@ test('40Fまでのボスは8体とも別で、小・中・大の順に威力と�
   assert.equal(kinds.size, 8);
 });
 
+test('ボスのHPは以前の2倍以上ある', () => {
+  for (let floor = 5; floor <= 80; floor += 5) {
+    const def = BOSSES[bossForFloor(floor)];
+    const before = Math.round((26 * (1 + (floor - 1) * 0.22) + 16) * (def.major ? 48 : 28) * def.hp);
+    enterFloor(floor);
+    const boss = state.enemies.find(e => e.isBoss)!;
+    assert.ok(boss.maxHp >= before * 2, `${floor}F`);
+    assert.equal(boss.hp, boss.maxHp);
+  }
+  Object.assign(state, { bestFloor: 0 });
+  writeSave();
+});
+
 test('どのボスのどの技も、立ち止まっていれば当たる', () => {
   for (let floor = 5; floor <= 40; floor += 5) {
     for (const tier of ['light', 'mid', 'heavy'] as const) {

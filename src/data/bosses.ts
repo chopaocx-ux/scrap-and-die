@@ -163,13 +163,16 @@ export function bossForFloor(floor: number): BossKind {
   return ROSTER[band][floor % 10 === 0 ? 1 : 0];
 }
 
+/** ボスのHPに掛ける倍率 */
+export const bossHpScale = (major: boolean) => (major ? 2.5 : 2);
+
 /** その階に着くころのプレイヤーを基準に決める。atk は中ダメージ1発分 */
 export function bossStats(kind: BossKind, floor: number) {
   const def = BOSSES[kind];
   const playerHit = 26 * (1 + Math.max(0, floor - 1) * 0.22) + 16;
   const playerHp = 130 + 32 * Math.sqrt(Math.max(1, floor));
   return {
-    hp: Math.round(playerHit * (def.major ? 48 : 28) * def.hp),
+    hp: Math.ceil(Math.round(playerHit * (def.major ? 48 : 28) * def.hp) * bossHpScale(def.major)),
     atk: Math.round(playerHp * BOSS_TIER_POWER.mid * def.atk),
   };
 }

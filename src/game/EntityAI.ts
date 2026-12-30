@@ -1,3 +1,4 @@
+import { bossHpScale } from '../data/bosses.ts';
 import { PET_COOLDOWN, PET_SPEED } from '../data/pets.ts';
 import type { Enemy, EnemyKind, EnemyShot, Pet, Weapon } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
@@ -164,8 +165,8 @@ export function updateEnemies(dt: number) {
 
     if (e.statusCd <= 0 && (e.burnTimer > 0 || e.poisonTimer > 0) && e.hp > 0) {
       e.statusCd = 0.5;
-      // ボスはHPが多いので割合を抑える
-      const rate = (e.poisonTimer > 0 ? 0.035 : 0.028) * (e.isBoss ? 0.1 : 1);
+      // ボスはHPが多いので割合を抑える。HPの倍率を上げたぶんは差し引く
+      const rate = (e.poisonTimer > 0 ? 0.035 : 0.028) * (e.isBoss ? 0.1 / bossHpScale(e.isMajor) : 1);
       const tick = Math.max(1, Math.round(e.maxHp * rate * (e.dotPower ?? 1)));
       CombatSystem.damageEnemy(e, tick, 0, 90, 1, true);
       if (e.hp <= 0) continue;
