@@ -1,0 +1,215 @@
+import { useGameStore } from '../store/useGameStore.ts';
+import type { ItemDrop } from '../types/index.ts';
+import { AudioSystem } from './AudioSystem.ts';
+import { CombatSystem } from './CombatSystem.ts';
+import { PICKUP_RANGE, dist } from './constants.ts';
+import { claimChestReward, getInteraction, openChestGacha } from './HubActions.ts';
+import { InventoryDnD } from './InventoryDnD.ts';
+import { Pathfinding } from './Pathfinding.ts';
+import { dragState, mouse, state } from './state.ts';
+import { UISystem } from './UISystem.ts';
+import { canvas, resizeCanvas, updateMouse } from './view.ts';
+
+const STICK_RADIUS = 48;
+const STICK_DEADZONE = 8;
+const STICK_AREA = 0.45; // 画面左のこの割合をスティック専用にする
+const AIM_THRESHOLD = 16;
+
+const keys = new Set<string>();
+const stick = { id: -1, ox: 0, oy: 0, dx: 0, dy: 0 };
+const pad = { id: -1, ox: 0, oy: 0 };
+
+const down = (...codes: string[]) => codes.some(c => keys.has(c));
+
+/** 移動方向。長さは呼び出し側で正規化する */
+export function getMove() {
+  if (stick.id !== -1) {
+    return Math.hypot(stick.dx, stick.dy) < STICK_DEADZONE ? { x: 0, y: 0 } : { x: stick.dx, y: stick.dy };
+  }
+  return {
+    x: Number(down('KeyD', 'ArrowRight')) - Number(down('KeyA', 'ArrowLeft')),
+    y: Number(down('KeyS', 'ArrowDown')) - Number(down('KeyW', 'ArrowUp')),
+  };
+}
+
+function setStick(e: PointerEvent) {
+  const dx = e.clientX - stick.ox;
+  const dy = e.clientY - stick.oy;
+  const k = Math.min(1, STICK_RADIUS / (Math.hypot(dx, dy) || 1));
+  stick.dx = dx * k;
+  stick.dy = dy * k;
+  useGameStore.setState({ stick: { ox: stick.ox, oy: stick.oy, x: stick.dx, y: stick.dy } });
+}
+
+function releaseStick() {
+  stick.id = -1;
+  useGameStore.setState({ stick: null });
+}
+
+/** 右手のスキルパッド。タップで自動照準、ドラッグして離すと手動照準 */
+export const skillPad = {
+  down(e: PointerEvent) {
+    if (pad.id !== -1) return;
+    AudioSystem.init();
+    pad.id = e.pointerId;
+    pad.ox = e.clientX;
+    pad.oy = e.clientY;
+  },
+  move(e: PointerEvent) {
+    if (e.pointerId !== pad.id) return;
+    const dx = e.clientX - pad.ox;
+    const dy = e.clientY - pad.oy;
+    state.aimAng = Math.hypot(dx, dy) > AIM_THRESHOLD ? Math.atan2(dy, dx) : null;
+  },
+  up(e: PointerEvent) {
+    if (e.pointerId !== pad.id) return;
+    const ang = state.aimAng;
+    this.cancel();
+    if (state.hotbar[state.activeSlot]?.category === 'consumable') InventoryDnD.tryUseItem('hotbar', state.activeSlot);
+    else CombatSystem.castWeaponSkill(false, ang ?? CombatSystem.autoAim());
+  },
+  cancel() {
+    pad.id = -1;
+    state.aimAng = null;
+  },
+};
+
+function dropAt(radius: number) {
+  return state.drops.find(
+    (d): d is ItemDrop => d.kind === 'item' && Pathfinding.isTileExplored(d.x, d.y) && dist(mouse.worldX, mouse.worldY, d.x, d.y) < radius
+  );
+}
+
+/** チェスト・施設・床アイテムを直接押したときの処理。何かに当たったら true */
+function pressWorld(e: PointerEvent) {
+  const p = state.player;
+  const { worldX: wx, worldY: wy } = mouse;
+
+  const chest = state.chests.find(c => !c.opened && dist(wx, wy, c.x, c.y) < 26);
+  if (chest) {
+    if (dist(p.x, p.y, chest.x, chest.y) < 85) openChestGacha(chest);
+    else UISystem.toast('チェストにもう少し近づいてください');
+    return true;
+  }
+
+  for (const f of state.hubFacilities) {
+    if ((f.type !== 'vending' && f.type !== 'petStation') || dist(wx, wy, f.x, f.y) >= 28) continue;
+    if (dist(p.x, p.y, f.x, f.y) < 90) UISystem.openModal(f.type === 'vending' ? 'shop' : 'pet');
+    else UISystem.toast(`${f.label}にもう少し近づいてください`, 'text-amber-300');
+    return true;
+  }
+
+  const drop = dropAt(22);
+  if (drop) {
+    if (dist(p.x, p.y, drop.x, drop.y) <= PICKUP_RANGE) InventoryDnD.startFromGround(drop, e);
+    else UISystem.toast('遠くて届きません', 'text-amber-300');
+    return true;
+  }
+  return false;
+}
+
+function onPointerDown(e: PointerEvent) {
+  const isTouch = e.pointerType === 'touch';
+  if (isTouch) UISystem.setTouch();
+  UISystem.hideTooltip();
+  if (e.target !== canvas || e.button !== 0 || state.mode !== 'play' || state.modalOpen) return;
+  AudioSystem.init();
+
+  if (isTouch && e.clientX < window.innerWidth * STICK_AREA) {
+    if (stick.id !== -1) return;
+    Object.assign(stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY });
+    setStick(e);
+    return;
+  }
+  if (dragState.active) return;
+  updateMouse(e.clientX, e.clientY);
+  if (pressWorld(e) || isTouch) return;
+  mouse.down = true;
+  CombatSystem.castWeaponSkill();
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (e.pointerId === stick.id) {
+    setStick(e);
+    return;
+  }
+  if (dragState.active) {
+    if (e.pointerId === dragState.pointerId) InventoryDnD.onMove(e);
+    return;
+  }
+  if (e.pointerType === 'touch') return;
+  updateMouse(e.clientX, e.clientY);
+
+  if (e.target !== canvas || state.mode !== 'play' || state.modalOpen) return;
+  const hovered = dropAt(20);
+  if (!hovered) {
+    UISystem.hideTooltip();
+    return;
+  }
+  const canGrab = dist(state.player.x, state.player.y, hovered.x, hovered.y) <= PICKUP_RANGE;
+  UISystem.showTooltip(hovered.item, e.clientX, e.clientY, canGrab ? 'ドラッグで拾う' : 'もう少し近づくと拾えます');
+}
+
+function onPointerEnd(e: PointerEvent) {
+  if (e.pointerId === stick.id) releaseStick();
+  if (e.pointerType !== 'touch') mouse.down = false;
+  if (dragState.active && e.pointerId === dragState.pointerId) {
+    if (e.type === 'pointercancel') InventoryDnD.cancel();
+    else InventoryDnD.onRelease(e);
+  }
+}
+
+function onKeyDown(e: KeyboardEvent) {
+  keys.add(e.code);
+  if (state.mode !== 'play' || e.repeat) return;
+
+  if (e.code === 'Escape' && state.modalOpen) {
+    // 報酬を受け取らずに閉じて失うのを防ぐ
+    if (state.modalOpen === 'chest') claimChestReward();
+    else if (state.modalOpen === 'floor') cancelFloorMove();
+    else UISystem.closeAllModals();
+    return;
+  }
+  if (e.code === 'KeyE') {
+    if (state.modalOpen === 'shop' || state.modalOpen === 'pet') UISystem.closeAllModals();
+    else getInteraction()?.run();
+    return;
+  }
+  if (state.modalOpen) return;
+  const slot = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+  if (slot >= 0) selectSlot(slot);
+}
+
+function selectSlot(slot: number) {
+  state.activeSlot = slot;
+  UISystem.renderInventory();
+}
+
+export function cancelFloorMove() {
+  UISystem.closeAllModals();
+  state.stairsCd = 1.4;
+}
+
+export function attachInput() {
+  const ac = new AbortController();
+  const opt = { signal: ac.signal };
+  if (window.matchMedia('(pointer: coarse)').matches) UISystem.setTouch();
+
+  window.addEventListener('resize', resizeCanvas, opt);
+  window.addEventListener('pointerdown', onPointerDown, opt);
+  window.addEventListener('pointermove', onPointerMove, opt);
+  window.addEventListener('pointerup', onPointerEnd, opt);
+  window.addEventListener('pointercancel', onPointerEnd, opt);
+  window.addEventListener('contextmenu', e => e.preventDefault(), opt);
+  window.addEventListener('keydown', onKeyDown, opt);
+  window.addEventListener('keyup', e => keys.delete(e.code), opt);
+  window.addEventListener('wheel', e => {
+    if (state.mode === 'play' && !state.modalOpen) selectSlot((state.activeSlot + (e.deltaY > 0 ? 1 : 3)) % 4);
+  }, opt);
+  // 別ウィンドウへ移った間に離したキーが押しっぱなし扱いになるのを防ぐ
+  window.addEventListener('blur', () => {
+    keys.clear();
+    mouse.down = false;
+  }, opt);
+  return () => ac.abort();
+}

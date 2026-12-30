@@ -1,0 +1,4272 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SCRAP &amp; DIE - 工具ハクスラ・ローグライク</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #0b0b0d;
+      color: #f3f4f6;
+      font-family: 'DotGothic16', monospace;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      cursor: crosshair;
+    }
+    .retro-panel {
+      background: rgba(18, 18, 22, 0.94);
+      border: 2px solid #52525b;
+      box-shadow: inset 0 0 0 1px #27272a, 0 4px 16px rgba(0, 0, 0, 0.8);
+    }
+    .hazard-bar {
+      background: repeating-linear-gradient(
+        -45deg,
+        #facc15,
+        #facc15 6px,
+        #18181b 6px,
+        #18181b 12px
+      );
+    }
+    .retro-btn {
+      background: linear-gradient(180deg, #3f3f46 0%, #18181b 100%);
+      border: 2px solid #71717a;
+      box-shadow: 0 2px 0 #09090b;
+      transition: transform 0.05s, filter 0.1s;
+    }
+    .retro-btn:hover { filter: brightness(1.15); }
+    .retro-btn:active { transform: translateY(1px); }
+    .rarity-common { color: #e4e4e7; }
+    .rarity-rare   { color: #38bdf8; }
+    .rarity-unique { color: #f43f5e; text-shadow: 0 0 8px rgba(244, 63, 94, 0.85); }
+    .rarity-legend {
+      color: #fde047;
+      text-shadow: 0 0 10px rgba(250, 204, 21, 0.95), 0 0 18px rgba(249, 115, 22, 0.8);
+    }
+    .slot-active {
+      border-color: #facc15 !important;
+      box-shadow: 0 0 12px rgba(250, 204, 21, 0.55), inset 0 0 6px rgba(250, 204, 21, 0.25);
+    }
+    .bar-bg {
+      background: #18181b;
+      border: 1px solid #3f3f46;
+    }
+    .slot-drop-target {
+      border-color: #34d399 !important;
+      box-shadow: 0 0 10px rgba(52, 211, 153, 0.65), inset 0 0 8px rgba(52, 211, 153, 0.25);
+    }
+    .inv-slot {
+      background: rgba(17, 24, 39, 0.92);
+      border: 2px solid #4b5563;
+      transition: border-color 0.1s, box-shadow 0.1s;
+    }
+    .inv-slot:hover { border-color: #9ca3af; }
+    @keyframes pulse-gold {
+      0%, 100% { box-shadow: 0 0 4px #fbbf24; }
+      50% { box-shadow: 0 0 14px #fbbf24; }
+    }
+    @keyframes pulse-legend {
+      0%, 100% { box-shadow: 0 0 6px #fde047, inset 0 0 6px rgba(250, 204, 21, 0.35); border-color: #fde047; }
+      50% { box-shadow: 0 0 18px #f97316, inset 0 0 10px rgba(249, 115, 22, 0.5); border-color: #fb923c; }
+    }
+    .unique-glow { animation: pulse-gold 1.4s infinite; }
+    .legend-glow { animation: pulse-legend 1.1s infinite; }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+  <!-- ゲーム描画用メインCanvas -->
+  <canvas id="gameCanvas" class="w-full h-full"></canvas>
+
+  <!-- 上部HUD -->
+  <div id="hudTop" class="hidden pointer-events-none absolute top-0 left-0 right-0 p-2 sm:p-3 flex items-start justify-between gap-2 z-10">
+    <!-- 左：階層・ステータス・HP/ST/EXPバー・バフ -->
+    <div class="retro-panel rounded-lg px-3 py-2 flex flex-col gap-1.5 min-w-[210px] sm:min-w-[250px]">
+      <div class="hazard-bar h-1.5 w-full rounded-sm opacity-90"></div>
+      <div class="flex items-center justify-between text-xs sm:text-sm font-bold">
+        <span id="uiFloor" class="text-yellow-400">0F: WAITING ROOM</span>
+        <span id="uiLevel" class="text-lime-400">RANK.1</span>
+        <span id="uiGold" class="text-amber-300">0 SC</span>
+      </div>
+      <!-- HPバー -->
+      <div class="flex items-center gap-1.5 text-[10px]">
+        <span class="w-5 text-rose-400 font-bold">HP</span>
+        <div class="bar-bg flex-1 h-3 rounded overflow-hidden relative">
+          <div id="uiHpBar" class="h-full bg-rose-500 transition-all duration-100" style="width:100%"></div>
+          <span id="uiHpText" class="absolute inset-0 flex items-center justify-center text-[9px] text-white drop-shadow">100/100</span>
+        </div>
+      </div>
+      <!-- STバー -->
+      <div class="flex items-center gap-1.5 text-[10px]">
+        <span class="w-5 text-cyan-400 font-bold">ST</span>
+        <div class="bar-bg flex-1 h-3 rounded overflow-hidden relative">
+          <div id="uiMpBar" class="h-full bg-cyan-500 transition-all duration-75" style="width:100%"></div>
+          <span id="uiMpText" class="absolute inset-0 flex items-center justify-center text-[9px] text-white drop-shadow">80/80</span>
+        </div>
+      </div>
+      <!-- EXPバー -->
+      <div class="bar-bg w-full h-1.5 rounded overflow-hidden">
+        <div id="uiExpBar" class="h-full bg-emerald-400 transition-all duration-150" style="width:0%"></div>
+      </div>
+      <!-- バフ表示 -->
+      <div id="uiBuffs" class="flex items-center gap-1.5 text-[10px] min-h-[14px]"></div>
+    </div>
+
+    <!-- 右：同行ペット・サウンド・ミニマップ -->
+    <div class="flex flex-col items-end gap-2">
+      <div class="flex items-center gap-2 pointer-events-auto">
+        <button id="btnPetHud" class="retro-panel rounded-md px-2.5 py-1.5 flex items-center gap-1.5 text-xs sm:text-sm hover:border-yellow-400 transition-colors" title="ロビーでペットを変更・ガチャ">
+          <span id="uiPetIcon" class="text-base leading-none">🐶</span>
+          <span id="uiPetName" class="text-fuchsia-300 font-bold">スクラップハウンド</span>
+          <span id="uiPetLv" class="text-[10px] text-yellow-300">Lv.1</span>
+        </button>
+        <button id="btnSound" class="retro-btn rounded-md px-2.5 py-1.5 text-xs sm:text-sm" title="サウンドON/OFF">
+          🔊 ON
+        </button>
+      </div>
+      <!-- ミニマップ（未探索は隠蔽） -->
+      <div id="minimapWrap" class="retro-panel rounded-md p-1.5 flex flex-col gap-1">
+        <div class="flex items-center justify-between text-[9px] text-gray-400 px-0.5">
+          <span>RADAR</span>
+          <span id="mmStatus" class="text-yellow-300">探索中</span>
+        </div>
+        <canvas id="minimapCanvas" width="144" height="108" class="rounded-sm bg-[#070709] border border-zinc-700"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- ボスHPバー（5F中ボス / 10F大ボス戦のみ表示） -->
+  <div id="bossHud" class="hidden pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 retro-panel rounded-lg px-4 py-2 min-w-[260px] sm:min-w-[360px]">
+    <div class="flex items-center justify-between text-xs mb-1">
+      <span id="bossName" class="font-bold text-rose-400 tracking-wider">BOSS</span>
+      <span id="bossHpText" class="text-[10px] text-gray-300">0/0</span>
+    </div>
+    <div class="bar-bg w-full h-3.5 rounded overflow-hidden">
+      <div id="bossHpBar" class="h-full bg-gradient-to-r from-rose-600 to-amber-500 transition-all duration-75" style="width:100%"></div>
+    </div>
+  </div>
+
+  <!-- 画面下部トースト通知 -->
+  <div id="toastArea" class="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 z-20"></div>
+
+  <!-- 下部中央：4枠武器ホットバー -->
+  <div id="hudBottom" class="pointer-events-none absolute bottom-0 left-0 right-0 p-2 sm:p-3 flex flex-col items-center gap-1.5 z-10 hidden">
+    <div id="activeWeaponInfo" class="retro-panel rounded px-3 py-0.5 text-[11px] sm:text-xs text-gray-200 flex items-center gap-2">
+      <span id="awName" class="font-bold text-yellow-300">モンキーレンチ</span>
+      <span id="awAffix" class="text-lime-300"></span>
+    </div>
+    <div class="retro-panel rounded-lg px-2.5 py-2 flex items-center gap-2 pointer-events-auto">
+      <div id="hotbarSlots" class="flex items-center gap-1.5 sm:gap-2"></div>
+    </div>
+  </div>
+
+  <!-- 右下常時表示：3×3 物理アイテムバッグ（9スロット） -->
+  <div id="bagPanel" class="hidden absolute bottom-2 right-2 sm:bottom-3 sm:right-3 retro-panel rounded-lg p-2 flex flex-col gap-1.5 z-20 pointer-events-auto">
+    <div class="hazard-bar h-1 w-full rounded-sm opacity-85"></div>
+    <div class="flex items-center justify-between text-[11px] px-0.5 gap-2">
+      <span class="text-yellow-400 font-bold">工具箱 (3×3)</span>
+      <span class="text-gray-400 text-[10px]">缶:右クリ / 外へ投擲</span>
+    </div>
+    <div id="bagGrid" class="grid grid-cols-3 gap-1.5"></div>
+  </div>
+
+  <!-- 左下（拠点0Fのみ表示）：死亡しても消えない 3×3 保管ロッカー -->
+  <div id="storagePanel" class="hidden absolute bottom-2 left-2 sm:bottom-3 sm:left-3 retro-panel rounded-lg p-2 flex flex-col gap-1.5 z-20 pointer-events-auto">
+    <div class="hazard-bar h-1 w-full rounded-sm opacity-85"></div>
+    <div class="flex items-center justify-between text-[11px] px-0.5 gap-3">
+      <span class="text-cyan-300 font-bold">保管ロッカー (3×3)</span>
+      <span class="text-gray-400 text-[10px]">死亡時も保持</span>
+    </div>
+    <div id="storageGrid" class="grid grid-cols-3 gap-1.5"></div>
+  </div>
+
+  <!-- リフト昇降の確認ウィンドウ -->
+  <div id="floorModal" class="hidden absolute inset-0 bg-black/70 flex items-center justify-center z-30 p-4">
+    <div class="retro-panel rounded-lg p-5 max-w-sm w-full text-center flex flex-col gap-3">
+      <div class="hazard-bar h-2 w-full rounded-sm"></div>
+      <h3 id="fmTitle" class="text-xl font-bold text-yellow-400 tracking-wider">ELEVATOR</h3>
+      <p id="fmDesc" class="text-xs sm:text-sm text-gray-200 leading-relaxed whitespace-pre-line"></p>
+      <div class="flex items-center justify-center gap-3 mt-1">
+        <button id="fmCancel" class="retro-btn rounded px-4 py-2 text-xs sm:text-sm text-gray-300 hover:text-white">
+          まだ留まる
+        </button>
+        <button id="fmConfirm" class="retro-btn rounded px-5 py-2 text-xs sm:text-sm text-yellow-300 border-yellow-400 hover:text-white font-bold">
+          移動する
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 拠点の工具自販機モーダル -->
+  <div id="shopModal" class="hidden absolute inset-0 bg-black/70 flex items-center justify-center z-30 p-4">
+    <div class="retro-panel rounded-lg p-5 max-w-md w-full flex flex-col gap-3">
+      <div class="hazard-bar h-2 w-full rounded-sm"></div>
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-yellow-400 tracking-wider">VENDING // 工具＆缶詰</h3>
+        <span id="shopGold" class="text-xs text-amber-300 font-bold">0 SC</span>
+      </div>
+      <p class="text-[11px] text-gray-400">購入した品は工具箱（空きがなければ足元）へ排出されます。</p>
+      <div id="shopList" class="flex flex-col gap-2"></div>
+      <div class="flex justify-end mt-1">
+        <button id="shopClose" class="retro-btn rounded px-4 py-1.5 text-xs text-gray-300 hover:text-white">
+          閉じる (ESC / E)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 拠点のペットカプセル（編成＆ガチャ）モーダル -->
+  <div id="petModal" class="hidden absolute inset-0 bg-black/75 flex items-center justify-center z-30 p-4">
+    <div class="retro-panel rounded-lg p-5 max-w-md w-full flex flex-col gap-3">
+      <div class="hazard-bar h-2 w-full rounded-sm"></div>
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-fuchsia-300 tracking-wider">PET CAPSULE // ペット編成</h3>
+        <span id="petModalGold" class="text-xs text-amber-300 font-bold">0 SC</span>
+      </div>
+      <p class="text-[11px] text-gray-400">同行させるペットを選択できます。カプセルを回すと新ペット解放（被りはLvUP強化）！</p>
+      <div id="petList" class="flex flex-col gap-2 max-h-[260px] overflow-y-auto pr-1"></div>
+      <div class="flex items-center justify-between gap-2 pt-2 border-t border-zinc-700">
+        <button id="btnPetGacha" class="retro-btn rounded px-4 py-2 text-xs sm:text-sm text-yellow-300 border-yellow-400 hover:text-white font-bold flex items-center gap-1.5">
+          <span>🎰 カプセルを回す</span>
+          <span class="text-amber-300">(50 SC)</span>
+        </button>
+        <button id="petClose" class="retro-btn rounded px-4 py-2 text-xs text-gray-300 hover:text-white">
+          閉じる (ESC)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ボス撃破チェストのガチャ演出モーダル -->
+  <div id="chestModal" class="hidden absolute inset-0 bg-black/80 flex items-center justify-center z-30 p-4">
+    <div class="retro-panel rounded-lg p-6 max-w-sm w-full text-center flex flex-col items-center gap-3">
+      <div class="hazard-bar h-2 w-full rounded-sm"></div>
+      <h3 id="cmTitle" class="text-lg font-bold text-yellow-400 tracking-wider">TOOL CHEST // ガチャ抽選</h3>
+      <div id="cmReel" class="w-24 h-24 rounded-xl border-4 border-zinc-600 bg-zinc-900 flex flex-col items-center justify-center shadow-inner transition-all">
+        <span id="cmIcon" class="text-4xl">🎁</span>
+        <span id="cmBadge" class="text-[10px] mt-1 font-bold text-gray-400">READY</span>
+      </div>
+      <div id="cmItemName" class="text-base font-bold text-white min-h-[24px]">回転中...</div>
+      <div id="cmItemMeta" class="text-xs text-gray-300 min-h-[32px] whitespace-pre-line"></div>
+      <button id="cmClaim" class="hidden retro-btn rounded px-6 py-2 text-sm text-yellow-300 border-yellow-400 font-bold hover:text-white">
+        戦利品を受け取る
+      </button>
+    </div>
+  </div>
+
+  <!-- ホバー用性能ツールチップ -->
+  <div id="itemTooltip" class="hidden pointer-events-none fixed z-50 retro-panel rounded-md px-2.5 py-2 text-xs max-w-[235px] shadow-xl">
+    <div id="ttName" class="font-bold mb-0.5"></div>
+    <div id="ttMeta" class="text-[11px] text-gray-300 whitespace-pre-line"></div>
+    <div id="ttAffix" class="text-[11px] text-emerald-300 mt-0.5"></div>
+    <div id="ttHint" class="text-[10px] text-gray-400 mt-1 border-t border-gray-700 pt-0.5"></div>
+  </div>
+
+  <!-- ドラッグ中ゴーストアイコン -->
+  <div id="dragGhost" class="hidden pointer-events-none fixed z-50 w-12 h-12 rounded-md border-2 border-amber-400 bg-gray-900/90 flex flex-col items-center justify-center shadow-2xl -translate-x-1/2 -translate-y-1/2">
+    <span id="dgIcon" class="text-xl leading-none"></span>
+    <span id="dgSub" class="text-[9px] text-amber-200 leading-none mt-0.5"></span>
+  </div>
+
+  <!-- タイトル画面 -->
+  <div id="titleScreen" class="absolute inset-0 bg-[#0b0b0d]/95 flex flex-col items-center justify-center z-40 p-4 text-center">
+    <div class="hazard-bar w-64 sm:w-96 h-3 rounded-sm mb-4"></div>
+    <h1 class="text-4xl sm:text-6xl font-bold tracking-widest text-yellow-400 drop-shadow-[0_4px_0_#be123c] mb-2">
+      SCRAP &amp; DIE
+    </h1>
+    <p class="text-xs tracking-[0.25em] text-rose-400 mb-5">INDUSTRIAL ROGUE // TOOL &amp; THROW</p>
+    <p class="text-sm sm:text-base text-gray-300 mb-7 max-w-lg leading-relaxed">
+      近づくだけで<span class="text-rose-400">オート殴打</span>、左クリックで<span class="text-cyan-300">工具スキル</span>（耐久度なし）。<br>
+      鉄扉へ<span class="text-yellow-300">体当たりで突入</span>し、工具と缶詰を掴んで<span class="text-fuchsia-400">敵へブン投げろ！</span>
+    </p>
+    <button id="btnStart" class="retro-btn rounded-lg px-10 py-3.5 text-xl text-yellow-300 border-yellow-400 hover:text-white tracking-widest">
+      CLIMB TOWER
+    </button>
+    <div class="mt-7 retro-panel rounded-lg p-4 text-xs text-gray-300 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-left max-w-lg">
+      <span><b class="text-yellow-300">WASD / 矢印</b> : 移動（体当たりで鉄扉破壊）</span>
+      <span><b class="text-yellow-300">左クリック</b> : 工具スキル（チャージ式）</span>
+      <span><b class="text-yellow-300">1〜4キー / ホイール</b> : 工具切替</span>
+      <span><b class="text-yellow-300">床→枠ドラッグ</b> : 工具・缶詰回収</span>
+      <span><b class="text-fuchsia-300">枠→敵へドラッグ</b> : 工具や激辛缶・エナジー缶を投擲！</span>
+      <span><b class="text-lime-300">缶詰右クリック</b> : 食べて回復・バフ</span>
+    </div>
+  </div>
+
+  <!-- ゲームオーバー画面 -->
+  <div id="gameOverScreen" class="hidden absolute inset-0 bg-black/85 flex flex-col items-center justify-center z-40 p-4 text-center">
+    <h2 class="text-4xl sm:text-5xl text-rose-500 font-bold tracking-widest mb-1 drop-shadow">YOU ARE DEAD</h2>
+    <p class="text-xs text-yellow-400 tracking-widest mb-4">スクラップになった…</p>
+    <div class="retro-panel rounded-lg px-6 py-4 mb-6 text-sm sm:text-base flex flex-col gap-1.5 min-w-[240px]">
+      <div>到達フロア: <span id="resFloor" class="text-yellow-300 font-bold">1F</span></div>
+      <div>到達ランク: <span id="resLevel" class="text-lime-300 font-bold">1</span></div>
+      <div>撃破数: <span id="resKills" class="text-rose-400 font-bold">0</span></div>
+      <div>獲得SC: <span id="resGold" class="text-amber-300 font-bold">0 SC</span></div>
+    </div>
+    <button id="btnRetry" class="retro-btn rounded-lg px-8 py-3 text-lg text-yellow-300 border-yellow-400">
+      次のファイターで挑む
+    </button>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 共通定数・ユーティリティ
+  // =========================================================================
+  const TILE = 32;
+  const MAP_W = 48;
+  const MAP_H = 36;
+  const ZOOM = 1.25;
+  const BAG_SIZE = 9;
+  const PICKUP_RANGE = TILE * 3.5;
+  const PET_GACHA_COST = 50;
+  const TILE_VOID = 0;
+  const TILE_FLOOR = 1;
+  const TILE_WALL = 2;
+  const TILE_STAIRS = 3;
+  const TILE_RETURN = 4;
+
+  const rand = (min, max) => Math.random() * (max - min) + min;
+  const randInt = (min, max) => Math.floor(rand(min, max + 1));
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const mmCanvas = document.getElementById('minimapCanvas');
+  const mmCtx = mmCanvas.getContext('2d');
+
+  function screenToWorld(sx, sy) {
+    return {
+      x: sx / ZOOM + state.camera.x,
+      y: sy / ZOOM + state.camera.y,
+    };
+  }
+
+  const keys = {};
+  const mouse = { x: 0, y: 0, worldX: 0, worldY: 0, down: false };
+
+  const dragState = {
+    active: false,
+    source: null,
+    index: -1,
+    item: null,
+    originDrop: null,
+    overCanvas: false,
+    clientX: 0,
+    clientY: 0,
+  };
+
+  const state = {
+    mode: 'title',
+    time: 0,
+    floor: 0,
+    maxFloor: 0,
+    kills: 0,
+    totalGold: 0,
+    shake: 0,
+    stairsCd: 0,
+    modalOpen: null,
+    pendingTransition: null,
+    camera: { x: 0, y: 0 },
+    map: [],
+    floorStyleMap: [],
+    zoneMap: [],
+    exploredZones: new Set(),
+    doors: [],
+    rooms: [],
+    torches: [],
+    hubFacilities: [],
+    shopItems: [],
+    props: [],
+    chests: [],
+    enemies: [],
+    pet: null,
+    ownedPets: ['hound'],
+    petLevels: { hound: 1 },
+    equippedPetId: 'hound',
+    projectiles: [],
+    drops: [],
+    debris: [],
+    slashes: [],
+    shockZones: [],
+    texts: [],
+    burstQueue: [],
+    player: null,
+    hotbar: [],
+    bag: [],
+    storage: Array(BAG_SIZE).fill(null),
+    activeSlot: 0,
+    chestSpinning: false,
+    chestReward: null,
+  };
+
+  const PET_CATALOG = [
+    {
+      id: 'hound',
+      name: 'スクラップハウンド',
+      icon: '🐶',
+      rarity: 'common',
+      weight: 40,
+      role: 'melee',
+      speed: 205,
+      atk: 11,
+      cd: 0.55,
+      desc: '敵へ素早く噛みつきノックバックさせる鉄の番犬',
+    },
+    {
+      id: 'drone',
+      name: '溶接ドローン',
+      icon: '🛸',
+      rarity: 'rare',
+      weight: 28,
+      role: 'ranged',
+      speed: 195,
+      atk: 13,
+      cd: 0.95,
+      desc: '周囲を浮遊しながら敵へ溶接スパーク弾を射撃する',
+    },
+    {
+      id: 'vacbot',
+      name: '回収ルンバ改',
+      icon: '🤖',
+      rarity: 'rare',
+      weight: 22,
+      role: 'support',
+      speed: 185,
+      atk: 8,
+      cd: 3.4,
+      desc: '広範囲のSCコインを自動吸引し、定期的にHPを回復する',
+    },
+    {
+      id: 'sawcat',
+      name: 'マルノコキャット',
+      icon: '🐱',
+      rarity: 'unique',
+      weight: 10,
+      role: 'spin',
+      speed: 225,
+      atk: 18,
+      cd: 0.72,
+      desc: '敵の懐へ飛び込み周囲を丸ノコでまとめて切り裂く',
+    },
+  ];
+  const getPetDef = id => PET_CATALOG.find(p => p.id === id) || PET_CATALOG[0];
+
+  // =========================================================================
+  // [SECTION 1] AudioSystem : Web Audio API によるレトロ＆金属SE合成
+  // =========================================================================
+  const AudioSystem = {
+    enabled: true,
+    ctx: null,
+
+    init() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) this.ctx = new AudioCtx();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    },
+
+    tone(freqStart, freqEnd, duration, type = 'square', volume = 0.08, delay = 0) {
+      if (!this.enabled) return;
+      if (!this.ctx) this.init();
+      if (!this.ctx) return;
+      try {
+        const now = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freqStart, now);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      } catch (_) {}
+    },
+
+    autoSlash() { this.tone(320, 120, 0.06, 'sawtooth', 0.05); },
+    skillCast() { this.tone(520, 220, 0.09, 'square', 0.07); },
+    hit() { this.tone(240, 80, 0.06, 'triangle', 0.08); },
+    potBreak() { this.tone(190, 65, 0.08, 'sawtooth', 0.07); },
+    doorClank() { this.tone(680, 420, 0.05, 'triangle', 0.06); },
+    explode() {
+      this.tone(130, 32, 0.24, 'sawtooth', 0.13);
+      this.tone(90, 28, 0.28, 'square', 0.09, 0.03);
+    },
+    shock() {
+      this.tone(1400, 360, 0.12, 'sawtooth', 0.09);
+      this.tone(980, 1800, 0.1, 'square', 0.07, 0.04);
+    },
+    coin() { this.tone(1180, 1680, 0.06, 'sine', 0.06); },
+    pickup() {
+      this.tone(660, 980, 0.07, 'square', 0.06);
+      this.tone(980, 1320, 0.08, 'square', 0.06, 0.05);
+    },
+    uniqueDrop() {
+      this.tone(880, 880, 0.08, 'square', 0.09, 0);
+      this.tone(1174, 1174, 0.08, 'square', 0.09, 0.07);
+      this.tone(1760, 2093, 0.18, 'square', 0.1, 0.14);
+    },
+    legendDrop() {
+      [523, 659, 784, 1046, 1318, 1568, 2093].forEach((f, i) =>
+        this.tone(f, f * 1.03, 0.14, 'square', 0.09, i * 0.06)
+      );
+    },
+    gachaTick() { this.tone(720, 520, 0.03, 'square', 0.045); },
+    doorOpen() {
+      this.tone(150, 42, 0.16, 'sawtooth', 0.11);
+      this.tone(420, 110, 0.12, 'square', 0.08, 0.02);
+      this.tone(860, 260, 0.09, 'triangle', 0.06, 0.05);
+    },
+    levelUp() {
+      [523, 659, 784, 1046].forEach((f, i) => this.tone(f, f * 1.02, 0.1, 'square', 0.08, i * 0.07));
+    },
+    hurt() { this.tone(160, 55, 0.14, 'sawtooth', 0.1); },
+    throwWhoosh() { this.tone(420, 180, 0.09, 'triangle', 0.07); },
+    throwClang() {
+      this.tone(920, 320, 0.12, 'square', 0.1);
+      this.tone(1420, 620, 0.09, 'sawtooth', 0.07, 0.02);
+    },
+  };
+
+  // =========================================================================
+  // [SECTION 2] DecalLayer : 床に破片と残骸を焼き付けるオフスクリーンCanvas
+  // =========================================================================
+  const DecalLayer = {
+    canvas: document.createElement('canvas'),
+    ctx: null,
+
+    init() {
+      this.canvas.width = MAP_W * TILE;
+      this.canvas.height = MAP_H * TILE;
+      this.ctx = this.canvas.getContext('2d');
+    },
+
+    clear() {
+      if (!this.ctx) this.init();
+      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    },
+
+    stampRect(x, y, size, color, alpha = 0.72) {
+      if (!this.ctx) return;
+      this.ctx.save();
+      this.ctx.globalAlpha = alpha;
+      this.ctx.fillStyle = color;
+      this.ctx.fillRect(Math.floor(x), Math.floor(y), size, size);
+      this.ctx.restore();
+    },
+
+    stampScorch(x, y, radius) {
+      if (!this.ctx) return;
+      this.ctx.save();
+      this.ctx.globalAlpha = 0.45;
+      this.ctx.fillStyle = '#09090b';
+      this.ctx.beginPath();
+      this.ctx.arc(x, y, radius, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.restore();
+    },
+  };
+  DecalLayer.init();
+
+  // =========================================================================
+  // [SECTION 3] ItemFactory : 工具武器・真の固有ユニーク・缶詰3種
+  // =========================================================================
+  const WEAPON_TEMPLATES = {
+    wrench: {
+      type: 'wrench',
+      baseName: 'モンキーレンチ',
+      icon: '🔧',
+      baseAtk: 16,
+      mpCost: 11,
+      cd: 0.45,
+      speed: 370,
+      range: 260,
+      color: '#facc15',
+      pierce: 1,
+      desc: '鉄の衝撃波を放つ近〜中距離工具',
+    },
+    burner: {
+      type: 'burner',
+      baseName: 'ガスバーナー',
+      icon: '🔥',
+      baseAtk: 22,
+      mpCost: 18,
+      cd: 0.85,
+      speed: 280,
+      range: 310,
+      color: '#fb923c',
+      explosive: true,
+      desc: '着弾時に周囲を爆破する火炎弾',
+    },
+    saw: {
+      type: 'saw',
+      baseName: '電動丸ノコ',
+      icon: '⚙️',
+      baseAtk: 20,
+      mpCost: 14,
+      cd: 0.65,
+      speed: 330,
+      range: 280,
+      color: '#38bdf8',
+      boomerang: true,
+      pierce: 2,
+      desc: '高速回転して敵を切り裂き戻る刃',
+    },
+    nailgun: {
+      type: 'nailgun',
+      baseName: '釘打ち機',
+      icon: '🔫',
+      baseAtk: 11,
+      mpCost: 10,
+      cd: 0.38,
+      speed: 490,
+      range: 340,
+      color: '#e4e4e7',
+      count: 3,
+      desc: '高速の鉄釘を扇状に連射する',
+    },
+  };
+
+  const LEGENDARY_WEAPONS = [
+    {
+      name: 'トールハンマー「雷神」',
+      type: 'wrench',
+      icon: '⚡',
+      baseAtk: 34,
+      mpCost: 12,
+      cd: 0.34,
+      speed: 440,
+      range: 330,
+      color: '#fde047',
+      pierce: 4,
+      count: 3,
+      burst: 1,
+      affixes: ['固定:雷撃三連波', '貫通+4', '高速チャージ'],
+      desc: '三連の雷撃衝撃波で敵を粉砕する伝説の重工具',
+    },
+    {
+      name: '地獄バーナー「ヘルファイア」',
+      type: 'burner',
+      icon: '☄️',
+      baseAtk: 38,
+      mpCost: 16,
+      cd: 0.56,
+      speed: 330,
+      range: 360,
+      color: '#f97316',
+      explosive: true,
+      count: 2,
+      burst: 2,
+      affixes: ['固定:二連爆炎', 'れんぞく+1', '広範囲爆破'],
+      desc: '工場ごと焼き尽くす二連装の超高圧バーナー',
+    },
+    {
+      name: '処刑丸ノコ「ブラッディソー」',
+      type: 'saw',
+      icon: '🌀',
+      baseAtk: 32,
+      mpCost: 12,
+      cd: 0.42,
+      speed: 380,
+      range: 320,
+      color: '#f43f5e',
+      boomerang: true,
+      pierce: 6,
+      count: 3,
+      burst: 1,
+      affixes: ['固定:三枚刃', '貫通+6', '高速帰還'],
+      desc: '三枚の紅い鋸刃が往復し敵を切り刻む処刑具',
+    },
+    {
+      name: '連装釘砲「ガトリングネイル」',
+      type: 'nailgun',
+      icon: '💥',
+      baseAtk: 18,
+      mpCost: 11,
+      cd: 0.24,
+      speed: 560,
+      range: 380,
+      color: '#38bdf8',
+      pierce: 2,
+      count: 5,
+      burst: 2,
+      affixes: ['固定:五連弾幕', 'れんぞく+1', '貫通+2'],
+      desc: '鉄釘の嵐を浴びせかける改造ガトリング釘打機',
+    },
+  ];
+
+  const AFFIX_POOL = [
+    { name: 'かず+1', apply: w => { w.count += 1; } },
+    { name: 'れんぞく+1', apply: w => { w.burst += 1; } },
+    { name: '貫通', apply: w => { w.pierce += 2; } },
+    { name: '高速チャージ', apply: w => { w.cd = Math.max(0.18, +(w.cd * 0.72).toFixed(2)); } },
+    { name: '強打', apply: w => { w.atk = Math.round(w.atk * 1.32); } },
+  ];
+
+  const UNIQUE_PREFIXES = ['改造', '血染め', '鬼畜', '超高圧', '処刑用'];
+
+  const ItemFactory = {
+    nextId: 1,
+
+    createLegendary(floor = 5) {
+      const tpl = LEGENDARY_WEAPONS[randInt(0, LEGENDARY_WEAPONS.length - 1)];
+      const scale = 1 + Math.max(0, floor - 1) * 0.18;
+      return {
+        id: this.nextId++,
+        category: 'weapon',
+        type: tpl.type,
+        icon: tpl.icon,
+        rarity: 'legend',
+        isTrueUnique: true,
+        atk: Math.round(tpl.baseAtk * scale),
+        mpCost: tpl.mpCost,
+        cd: tpl.cd,
+        cdLeft: 0,
+        speed: tpl.speed,
+        range: tpl.range,
+        color: tpl.color,
+        pierce: tpl.pierce || 0,
+        explosive: !!tpl.explosive,
+        boomerang: !!tpl.boomerang,
+        count: tpl.count || 1,
+        burst: tpl.burst || 1,
+        affixes: [...tpl.affixes],
+        desc: tpl.desc,
+        name: tpl.name,
+      };
+    },
+
+    createWeapon(floor = 1, forceType = null, forceRarity = null) {
+      if (forceRarity === 'legend') return this.createLegendary(floor);
+
+      const types = Object.keys(WEAPON_TEMPLATES);
+      const tKey = forceType || types[randInt(0, types.length - 1)];
+      const tpl = WEAPON_TEMPLATES[tKey];
+
+      let rarity = forceRarity;
+      if (!rarity) {
+        const r = Math.random();
+        if (r < 0.015 + floor * 0.004) return this.createLegendary(floor);
+        if (r < 0.14 + floor * 0.025) rarity = 'unique';
+        else if (r < 0.48 + floor * 0.03) rarity = 'rare';
+        else rarity = 'common';
+      }
+
+      const scale = 1 + Math.max(0, floor - 1) * 0.22;
+      const mult = rarity === 'unique' ? 1.42 : rarity === 'rare' ? 1.18 : 1.0;
+      const plus = floor > 1 ? randInt(0, floor) : 0;
+
+      const w = {
+        id: this.nextId++,
+        category: 'weapon',
+        type: tpl.type,
+        icon: tpl.icon,
+        rarity,
+        atk: Math.round(tpl.baseAtk * scale * mult) + plus * 2,
+        mpCost: tpl.mpCost,
+        cd: tpl.cd,
+        cdLeft: 0,
+        speed: tpl.speed,
+        range: tpl.range,
+        color: tpl.color,
+        pierce: tpl.pierce || 0,
+        explosive: !!tpl.explosive,
+        boomerang: !!tpl.boomerang,
+        count: tpl.count || 1,
+        burst: 1,
+        affixes: [],
+        desc: tpl.desc,
+        name: tpl.baseName,
+      };
+
+      const affixCount = rarity === 'unique' ? 2 : rarity === 'rare' ? 1 : 0;
+      const pool = [...AFFIX_POOL];
+      for (let i = 0; i < affixCount && pool.length > 0; i++) {
+        const idx = randInt(0, pool.length - 1);
+        const af = pool.splice(idx, 1)[0];
+        af.apply(w);
+        w.affixes.push(af.name);
+      }
+
+      const prefix = rarity === 'unique' ? UNIQUE_PREFIXES[randInt(0, UNIQUE_PREFIXES.length - 1)] : '';
+      w.name = `${prefix}${tpl.baseName}${plus > 0 ? `+${plus}` : ''}`;
+      return w;
+    },
+
+    createFood(floor = 1, forceKind = null) {
+      const kinds = ['canned', 'energy', 'ramen'];
+      const kind = forceKind || kinds[randInt(0, kinds.length - 1)];
+
+      if (kind === 'energy') {
+        return {
+          id: this.nextId++,
+          category: 'consumable',
+          type: 'energy',
+          icon: '🥫',
+          shortTag: '感電',
+          tagColor: '#38bdf8',
+          name: 'シビレエナジー缶',
+          rarity: 'rare',
+          heal: 15 + floor * 4,
+          affixes: ['飲:速度&ST急回復', '投:周囲感電スタン'],
+          desc: '飲むと8秒間スピード&ST急回復。敵へ投げると感電スタン！',
+        };
+      }
+      if (kind === 'ramen') {
+        return {
+          id: this.nextId++,
+          category: 'consumable',
+          type: 'ramen',
+          icon: '🥫',
+          shortTag: '爆辛',
+          tagColor: '#fb923c',
+          name: '激辛チリ缶',
+          rarity: 'rare',
+          heal: 25 + floor * 6,
+          affixes: ['食:8秒ATK大幅UP', '投:激辛大爆発'],
+          desc: '食べるとHP小回復&攻撃力UP。敵へ投げると激辛スープが大爆発！',
+        };
+      }
+      const heal = 42 + floor * 12;
+      return {
+        id: this.nextId++,
+        category: 'consumable',
+        type: 'canned',
+        icon: '🥫',
+        shortTag: '回復',
+        tagColor: '#34d399',
+        name: 'シチュー缶',
+        rarity: 'common',
+        heal,
+        affixes: ['食:HP大幅回復'],
+        desc: '食べるとHPを大幅回復する現場の定番缶詰。投げても硬い。',
+      };
+    },
+  };
+
+  // =========================================================================
+  // [SECTION 4] DungeonSystem : 通常生成・5F/10F専用ボス固定マップ・区画霧・A*
+  // =========================================================================
+  const DungeonSystem = {
+    resetZones(revealAll = false) {
+      state.zoneMap = Array.from({ length: MAP_H }, () => Array(MAP_W).fill(-1));
+      state.floorStyleMap = Array.from({ length: MAP_H }, () => Array(MAP_W).fill(0));
+      state.exploredZones = new Set();
+      if (revealAll) state.exploredZones.add(0);
+    },
+
+    revealCurrentZone() {
+      if (state.floor === 0) return;
+      const p = state.player;
+      if (!p) return;
+      const tx = Math.floor(p.x / TILE);
+      const ty = Math.floor(p.y / TILE);
+      if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return;
+      const zid = state.zoneMap[ty][tx];
+      if (zid >= 0 && !state.exploredZones.has(zid)) {
+        state.exploredZones.add(zid);
+      }
+    },
+
+    isTileExplored(wx, wy) {
+      if (state.floor === 0) return true;
+      const tx = Math.floor(wx / TILE);
+      const ty = Math.floor(wy / TILE);
+      if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return false;
+      const zid = state.zoneMap[ty][tx];
+      return zid >= 0 && state.exploredZones.has(zid);
+    },
+
+    getClosedDoorAtTile(tx, ty) {
+      for (const dr of state.doors) {
+        if (dr.open) continue;
+        for (const t of dr.tiles) {
+          if (t.tx === tx && t.ty === ty) return dr;
+        }
+      }
+      return null;
+    },
+
+    wrapWallsAroundFloors() {
+      for (let y = 1; y < MAP_H - 1; y++) {
+        for (let x = 1; x < MAP_W - 1; x++) {
+          if (state.map[y][x] !== TILE_VOID) continue;
+          let adj = false;
+          for (let dy = -1; dy <= 1 && !adj; dy++) {
+            for (let dx = -1; dx <= 1 && !adj; dx++) {
+              if (state.map[y + dy][x + dx] === TILE_FLOOR) adj = true;
+            }
+          }
+          if (adj) state.map[y][x] = TILE_WALL;
+        }
+      }
+    },
+
+    generateHub() {
+      DecalLayer.clear();
+      this.resetZones(true);
+      state.map = Array.from({ length: MAP_H }, () => Array(MAP_W).fill(TILE_VOID));
+      state.rooms = [];
+      state.doors = [];
+      state.torches = [];
+      state.hubFacilities = [];
+      state.props = [];
+      state.chests = [];
+      state.enemies = [];
+      state.projectiles = [];
+      state.drops = [];
+      state.debris = [];
+      state.slashes = [];
+      state.shockZones = [];
+      state.texts = [];
+      state.burstQueue = [];
+
+      const rw = 16;
+      const rh = 12;
+      const rx = Math.floor((MAP_W - rw) / 2);
+      const ry = Math.floor((MAP_H - rh) / 2);
+      const cx = Math.floor(rx + rw / 2);
+      const cy = Math.floor(ry + rh / 2);
+
+      for (let y = ry; y < ry + rh; y++) {
+        for (let x = rx; x < rx + rw; x++) {
+          state.map[y][x] = TILE_FLOOR;
+          state.zoneMap[y][x] = 0;
+          state.floorStyleMap[y][x] = (x === rx || x === rx + rw - 1 || y === ry || y === ry + rh - 1) ? 2 : 0;
+        }
+      }
+      this.wrapWallsAroundFloors();
+
+      state.map[ry + 1][cx] = TILE_STAIRS;
+      state.torches.push(
+        { x: (rx + 1) * TILE + 16, y: (ry + 1) * TILE + 16 },
+        { x: (rx + rw - 2) * TILE + 16, y: (ry + 1) * TILE + 16 },
+        { x: (rx + 1) * TILE + 16, y: (ry + rh - 2) * TILE + 16 },
+        { x: (rx + rw - 2) * TILE + 16, y: (ry + rh - 2) * TILE + 16 }
+      );
+
+      state.hubFacilities.push(
+        { type: 'campfire', x: (rx + 3) * TILE + 16, y: cy * TILE + 16, label: '焚き火 (HP/ST回復)', healCd: 0 },
+        { type: 'vending', x: (rx + rw - 4) * TILE + 16, y: cy * TILE + 16, label: '自販機 [E/クリック]' },
+        { type: 'locker', x: (cx - 3) * TILE + 16, y: (ry + rh - 2) * TILE + 16, label: '保管ロッカー (左下3×3)' },
+        { type: 'petStation', x: (cx + 3) * TILE + 16, y: (ry + rh - 2) * TILE + 16, label: 'ペットカプセル [E/クリック]' }
+      );
+
+      state.props.push(
+        { x: (rx + 2) * TILE + 16, y: (ry + rh - 3) * TILE + 16, hp: 18, type: 'crate' },
+        { x: (rx + rw - 3) * TILE + 16, y: (ry + rh - 3) * TILE + 16, hp: 18, type: 'crate' }
+      );
+
+      const shopTier = Math.max(1, state.maxFloor);
+      state.shopItems = [
+        { item: ItemFactory.createWeapon(shopTier, null, Math.random() < 0.35 ? 'unique' : 'rare'), price: 45 + shopTier * 20, sold: false },
+        { item: ItemFactory.createFood(shopTier, 'energy'), price: 25 + shopTier * 5, sold: false },
+        { item: ItemFactory.createFood(shopTier, 'ramen'), price: 25 + shopTier * 5, sold: false },
+        { item: ItemFactory.createFood(shopTier, 'canned'), price: 18 + shopTier * 4, sold: false },
+      ];
+
+      return { x: cx * TILE + 16, y: cy * TILE + 16 };
+    },
+
+    // 5F中ボス階 / 10F大ボス階 専用の固有固定マップ
+    generateBossFloor(floor, isMajor) {
+      DecalLayer.clear();
+      this.resetZones(false);
+      state.map = Array.from({ length: MAP_H }, () => Array(MAP_W).fill(TILE_VOID));
+      state.rooms = [];
+      state.doors = [];
+      state.torches = [];
+      state.hubFacilities = [];
+      state.props = [];
+      state.chests = [];
+      state.enemies = [];
+      state.projectiles = [];
+      state.drops = [];
+      state.debris = [];
+      state.slashes = [];
+      state.shockZones = [];
+      state.texts = [];
+      state.burstQueue = [];
+
+      const midX = 24; // 中心X（通路は midX-1 と midX の2マス幅）
+
+      const carveRect = (x0, y0, w, h, zid, style = 0) => {
+        for (let y = y0; y < y0 + h; y++) {
+          for (let x = x0; x < x0 + w; x++) {
+            state.map[y][x] = TILE_FLOOR;
+            state.zoneMap[y][x] = zid;
+            state.floorStyleMap[y][x] = style;
+          }
+        }
+      };
+
+      const addGate = (ty, zoneA, zoneB) => {
+        const tiles = [{ tx: midX - 1, ty }, { tx: midX, ty }];
+        state.doors.push({
+          tiles,
+          x: midX * TILE,
+          y: ty * TILE + TILE / 2,
+          horizontal: true,
+          zoneA,
+          zoneB,
+          open: false,
+        });
+      };
+
+      if (!isMajor) {
+        // ===== 5Fごと：中ボス専用「重機解体アリーナ」 =====
+        // ゾーン0: 南の準備室 (8x5)
+        carveRect(midX - 4, 24, 8, 5, 0, 0);
+        // ゾーン1: アプローチ通路 (2x4)
+        carveRect(midX - 1, 20, 2, 4, 1, 1);
+        // ゾーン2: 中ボス解体アリーナ (16x12)
+        carveRect(midX - 8, 8, 16, 12, 2, 1);
+
+        // アリーナ中央寄りの戦術柱4本
+        const pillars = [
+          [midX - 5, 11], [midX + 4, 11],
+          [midX - 5, 16], [midX + 4, 16],
+        ];
+        for (const [px, py] of pillars) {
+          state.map[py][px] = TILE_WALL;
+        }
+
+        // 鉄扉ゲート（準備室→通路、通路→アリーナ）
+        addGate(23, 0, 1);
+        addGate(20, 1, 2);
+
+        this.wrapWallsAroundFloors();
+
+        // リフト配置
+        state.map[27][midX] = TILE_RETURN;
+        state.map[9][midX] = TILE_STAIRS;
+
+        // 警告灯
+        state.torches.push(
+          { x: (midX - 3) * TILE + 16, y: 25 * TILE + 16 },
+          { x: (midX + 2) * TILE + 16, y: 25 * TILE + 16 },
+          { x: (midX - 7) * TILE + 16, y: 9 * TILE + 16 },
+          { x: (midX + 6) * TILE + 16, y: 9 * TILE + 16 },
+          { x: (midX - 7) * TILE + 16, y: 18 * TILE + 16 },
+          { x: (midX + 6) * TILE + 16, y: 18 * TILE + 16 }
+        );
+
+        // 準備室の補給木箱 + アリーナの爆発ドラム缶4基
+        state.props.push(
+          { x: (midX - 3) * TILE + 16, y: 27 * TILE + 16, hp: 16, type: 'crate' },
+          { x: (midX + 2) * TILE + 16, y: 27 * TILE + 16, hp: 16, type: 'crate' },
+          { x: (midX - 6) * TILE + 16, y: 13 * TILE + 16, hp: 18, type: 'barrel' },
+          { x: (midX + 5) * TILE + 16, y: 13 * TILE + 16, hp: 18, type: 'barrel' },
+          { x: (midX - 3) * TILE + 16, y: 17 * TILE + 16, hp: 18, type: 'barrel' },
+          { x: (midX + 2) * TILE + 16, y: 17 * TILE + 16, hp: 18, type: 'barrel' }
+        );
+
+        // 中ボス召喚
+        EntitySystem.spawnBoss(midX * TILE, 13 * TILE + 16, floor, false);
+        return { x: midX * TILE, y: 26 * TILE + 16 };
+      } else {
+        // ===== 10Fごと：大ボス専用「鉄鋼魔王・八角決戦アリーナ」 =====
+        // ゾーン0: 南の決戦準備室 (10x5)
+        carveRect(midX - 5, 27, 10, 5, 0, 2);
+        // ゾーン1: 警告灯が並ぶ決戦の花道 (4x6 -> 中央2マスが赤い工業床)
+        carveRect(midX - 2, 21, 4, 6, 1, 1);
+        for (let y = 21; y < 27; y++) {
+          state.floorStyleMap[y][midX - 1] = 2;
+          state.floorStyleMap[y][midX] = 2;
+        }
+        // ゾーン2: 巨大ボスアリーナ (20x16、四隅を3×3切り欠いて八角形風に整形)
+        carveRect(midX - 10, 5, 20, 16, 2, 2);
+        const corners = [
+          [midX - 10, 5], [midX + 7, 5],
+          [midX - 10, 18], [midX + 7, 18],
+        ];
+        for (const [cx0, cy0] of corners) {
+          for (let dy = 0; dy < 3; dy++) {
+            for (let dx = 0; dx < 3; dx++) {
+              state.map[cy0 + dy][cx0 + dx] = TILE_VOID;
+              state.zoneMap[cy0 + dy][cx0 + dx] = -1;
+            }
+          }
+        }
+        // 内側ステージ床のコントラスト
+        for (let y = 8; y < 18; y++) {
+          for (let x = midX - 6; x < midX + 6; x++) {
+            state.floorStyleMap[y][x] = 1;
+          }
+        }
+
+        // アリーナの2×1大型遮蔽柱×4箇所
+        const bigPillars = [
+          [midX - 6, 9], [midX - 5, 9],
+          [midX + 4, 9], [midX + 5, 9],
+          [midX - 6, 16], [midX - 5, 16],
+          [midX + 4, 16], [midX + 5, 16],
+        ];
+        for (const [px, py] of bigPillars) {
+          state.map[py][px] = TILE_WALL;
+        }
+
+        // 鉄扉ゲート（準備室→花道、花道→大ボスアリーナ）
+        addGate(26, 0, 1);
+        addGate(21, 1, 2);
+
+        this.wrapWallsAroundFloors();
+
+        // リフト配置
+        state.map[30][midX] = TILE_RETURN;
+        state.map[6][midX] = TILE_STAIRS;
+
+        // 警告灯（花道＋アリーナ外周）
+        state.torches.push(
+          { x: (midX - 2) * TILE + 16, y: 24 * TILE + 16 },
+          { x: (midX + 1) * TILE + 16, y: 24 * TILE + 16 },
+          { x: (midX - 2) * TILE + 16, y: 22 * TILE + 16 },
+          { x: (midX + 1) * TILE + 16, y: 22 * TILE + 16 },
+          { x: (midX - 6) * TILE + 16, y: 6 * TILE + 16 },
+          { x: (midX + 5) * TILE + 16, y: 6 * TILE + 16 },
+          { x: (midX - 9) * TILE + 16, y: 12 * TILE + 16 },
+          { x: (midX + 8) * TILE + 16, y: 12 * TILE + 16 }
+        );
+
+        // 準備室の補給木箱 + アリーナの爆発ドラム缶6基
+        state.props.push(
+          { x: (midX - 4) * TILE + 16, y: 29 * TILE + 16, hp: 16, type: 'crate' },
+          { x: (midX + 3) * TILE + 16, y: 29 * TILE + 16, hp: 16, type: 'crate' },
+          { x: (midX - 8) * TILE + 16, y: 10 * TILE + 16, hp: 20, type: 'barrel' },
+          { x: (midX + 7) * TILE + 16, y: 10 * TILE + 16, hp: 20, type: 'barrel' },
+          { x: (midX - 8) * TILE + 16, y: 15 * TILE + 16, hp: 20, type: 'barrel' },
+          { x: (midX + 7) * TILE + 16, y: 15 * TILE + 16, hp: 20, type: 'barrel' },
+          { x: (midX - 3) * TILE + 16, y: 18 * TILE + 16, hp: 20, type: 'barrel' },
+          { x: (midX + 2) * TILE + 16, y: 18 * TILE + 16, hp: 20, type: 'barrel' }
+        );
+
+        // 大ボス召喚
+        EntitySystem.spawnBoss(midX * TILE, 11 * TILE + 16, floor, true);
+        return { x: midX * TILE, y: 29 * TILE + 16 };
+      }
+    },
+
+    generate(floor) {
+      // 5F中ボス階・10F大ボス階は固有の固定マップを生成
+      if (floor > 0 && floor % 5 === 0) {
+        return this.generateBossFloor(floor, floor % 10 === 0);
+      }
+
+      DecalLayer.clear();
+      this.resetZones(false);
+      state.map = Array.from({ length: MAP_H }, () => Array(MAP_W).fill(TILE_VOID));
+      state.rooms = [];
+      state.doors = [];
+      state.torches = [];
+      state.hubFacilities = [];
+      state.props = [];
+      state.chests = [];
+      state.enemies = [];
+      state.projectiles = [];
+      state.drops = [];
+      state.debris = [];
+      state.slashes = [];
+      state.shockZones = [];
+      state.texts = [];
+      state.burstQueue = [];
+
+      // 4×3の区画グリッド（1セル = 12×12タイル）
+      const COLS = 4;
+      const ROWS = 3;
+      const CELL_W = 12;
+      const CELL_H = 12;
+      const targetCells = Math.min(10, 8 + Math.floor(floor / 3));
+
+      const cellGrid = Array.from({ length: ROWS }, () => Array(COLS).fill(-1));
+      const cells = [];
+      const rawEdges = [];
+      const rawEdgeSet = new Set();
+      const addRawEdge = (a, b) => {
+        const k = a < b ? `${a}-${b}` : `${b}-${a}`;
+        if (!rawEdgeSet.has(k)) {
+          rawEdgeSet.add(k);
+          rawEdges.push([a, b]);
+        }
+      };
+
+      const startGx = randInt(0, COLS - 1);
+      const startGy = randInt(0, ROWS - 1);
+      cellGrid[startGy][startGx] = 0;
+      cells.push({ gx: startGx, gy: startGy, cellId: 0 });
+
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      let guard = 0;
+      while (cells.length < targetCells && guard++ < 240) {
+        const base = cells[randInt(0, cells.length - 1)];
+        const [dx, dy] = dirs[randInt(0, 3)];
+        const ngx = base.gx + dx;
+        const ngy = base.gy + dy;
+        if (ngx < 0 || ngy < 0 || ngx >= COLS || ngy >= ROWS) continue;
+        if (cellGrid[ngy][ngx] !== -1) continue;
+        const nid = cells.length;
+        cellGrid[ngy][ngx] = nid;
+        cells.push({ gx: ngx, gy: ngy, cellId: nid });
+        addRawEdge(base.cellId, nid);
+      }
+
+      // ループ通路候補を追加
+      let extraLoops = 0;
+      for (const c of cells) {
+        if (extraLoops >= 2) break;
+        for (const [dx, dy] of [[1, 0], [0, 1]]) {
+          const ngx = c.gx + dx;
+          const ngy = c.gy + dy;
+          if (ngx < COLS && ngy < ROWS && cellGrid[ngy][ngx] !== -1) {
+            const otherId = cellGrid[ngy][ngx];
+            const k = c.cellId < otherId ? `${c.cellId}-${otherId}` : `${otherId}-${c.cellId}`;
+            if (!rawEdgeSet.has(k) && Math.random() < 0.35) {
+              addRawEdge(c.cellId, otherId);
+              extraLoops++;
+            }
+          }
+        }
+      }
+
+      // 隣接する2セルを連結して「大広間（メガルーム）」を1〜2箇所作成
+      const cellToRoom = Array(cells.length).fill(-1);
+      const usedForMerge = new Set([0]);
+      const shuffledEdges = [...rawEdges].sort(() => Math.random() - 0.5);
+      let megaCount = 0;
+      const maxMega = 2;
+
+      for (const [a, b] of shuffledEdges) {
+        if (megaCount >= maxMega) break;
+        if (usedForMerge.has(a) || usedForMerge.has(b)) continue;
+        usedForMerge.add(a);
+        usedForMerge.add(b);
+        const ca = cells[a];
+        const cb = cells[b];
+        const minGx = Math.min(ca.gx, cb.gx);
+        const minGy = Math.min(ca.gy, cb.gy);
+        const horiz = ca.gy === cb.gy;
+
+        const rid = state.rooms.length;
+        const x = minGx * CELL_W + 2;
+        const y = minGy * CELL_H + 2;
+        const w = horiz ? CELL_W * 2 - 4 : randInt(7, 8);
+        const h = horiz ? randInt(7, 8) : CELL_H * 2 - 4;
+        const room = {
+          id: rid,
+          isMega: true,
+          horiz,
+          arch: 'megaHall',
+          floorStyle: Math.random() < 0.5 ? 1 : 2,
+          cells: [a, b],
+          x,
+          y,
+          w,
+          h,
+          cx: Math.floor(x + w / 2),
+          cy: Math.floor(y + h / 2),
+        };
+        state.rooms.push(room);
+        cellToRoom[a] = rid;
+        cellToRoom[b] = rid;
+        megaCount++;
+      }
+
+      // 残りのセルを単独部屋として生成
+      const archPool = ['pillars4', 'centerBlock', 'lshape', 'partition', 'standard'];
+      for (const c of cells) {
+        if (cellToRoom[c.cellId] !== -1) continue;
+        const rid = state.rooms.length;
+        const isStart = c.cellId === 0;
+        const arch = isStart ? 'standard' : archPool[randInt(0, archPool.length - 1)];
+        const minSize = (arch === 'pillars4' || arch === 'centerBlock' || arch === 'lshape') ? 7 : 5;
+        const maxSize = 8;
+        const w = randInt(minSize, maxSize);
+        const h = randInt(minSize, maxSize);
+        const x = c.gx * CELL_W + randInt(2, Math.max(2, CELL_W - w - 2));
+        const y = c.gy * CELL_H + randInt(2, Math.max(2, CELL_H - h - 2));
+
+        const room = {
+          id: rid,
+          isMega: false,
+          arch,
+          floorStyle: isStart ? 0 : randInt(0, 2),
+          cells: [c.cellId],
+          x,
+          y,
+          w,
+          h,
+          cx: Math.floor(x + w / 2),
+          cy: Math.floor(y + h / 2),
+        };
+        state.rooms.push(room);
+        cellToRoom[c.cellId] = rid;
+      }
+
+      for (const r of state.rooms) {
+        for (let ry = r.y; ry < r.y + r.h; ry++) {
+          for (let rx = r.x; rx < r.x + r.w; rx++) {
+            state.map[ry][rx] = TILE_FLOOR;
+            state.zoneMap[ry][rx] = r.id;
+            state.floorStyleMap[ry][rx] = r.floorStyle;
+          }
+        }
+      }
+
+      const roomEdges = [];
+      const roomEdgeSet = new Set();
+      const protectedTiles = new Set();
+      const markProtected = (tx, ty, radius = 2) => {
+        for (let dy = -radius; dy <= radius; dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            protectedTiles.add(`${tx + dx},${ty + dy}`);
+          }
+        }
+      };
+
+      let nextZoneId = state.rooms.length;
+      const carveCorridor = (tx, ty, zid) => {
+        if (tx <= 0 || ty <= 0 || tx >= MAP_W - 1 || ty >= MAP_H - 1) return;
+        if (state.zoneMap[ty][tx] === -1) {
+          state.map[ty][tx] = TILE_FLOOR;
+          state.zoneMap[ty][tx] = zid;
+          state.floorStyleMap[ty][tx] = 0;
+        }
+      };
+      const addGate = (tiles, horizontal, zoneA, zoneB) => {
+        const cx = tiles.reduce((s, t) => s + t.tx * TILE + TILE / 2, 0) / tiles.length;
+        const cy = tiles.reduce((s, t) => s + t.ty * TILE + TILE / 2, 0) / tiles.length;
+        for (const t of tiles) markProtected(t.tx, t.ty, 2);
+        state.doors.push({
+          tiles,
+          x: cx,
+          y: cy,
+          horizontal,
+          zoneA,
+          zoneB,
+          open: false,
+        });
+      };
+
+      for (const [cA, cB] of rawEdges) {
+        const rA = cellToRoom[cA];
+        const rB = cellToRoom[cB];
+        if (rA === rB) continue;
+        const rk = rA < rB ? `${rA}-${rB}` : `${rB}-${rA}`;
+        if (roomEdgeSet.has(rk)) continue;
+        roomEdgeSet.add(rk);
+        roomEdges.push([rA, rB]);
+
+        let cell1 = cells[cA];
+        let cell2 = cells[cB];
+        let room1 = state.rooms[rA];
+        let room2 = state.rooms[rB];
+        const zid = nextZoneId++;
+
+        if (cell1.gy === cell2.gy) {
+          if (cell1.gx > cell2.gx) { [cell1, cell2] = [cell2, cell1]; [room1, room2] = [room2, room1]; }
+          const r1Right = room1.x + room1.w - 1;
+          const r2Left = room2.x;
+          const yMin1 = Math.max(room1.y + 1, cell1.gy * CELL_H + 2);
+          const yMax1 = Math.min(room1.y + room1.h - 3, (cell1.gy + 1) * CELL_H - 4);
+          const yMin2 = Math.max(room2.y + 1, cell2.gy * CELL_H + 2);
+          const yMax2 = Math.min(room2.y + room2.h - 3, (cell2.gy + 1) * CELL_H - 4);
+          const ovMin = Math.max(yMin1, yMin2);
+          const ovMax = Math.min(yMax1, yMax2);
+          const yA = ovMax >= ovMin ? randInt(ovMin, ovMax) : randInt(Math.min(yMin1, yMax1), Math.max(yMin1, yMax1));
+          const yB = ovMax >= ovMin ? yA : randInt(Math.min(yMin2, yMax2), Math.max(yMin2, yMax2));
+          const midX = Math.floor((r1Right + 1 + r2Left) / 2);
+
+          for (let x = r1Right + 1; x <= midX; x++) {
+            carveCorridor(x, yA, zid);
+            carveCorridor(x, yA + 1, zid);
+          }
+          for (let y = Math.min(yA, yB); y <= Math.max(yA, yB) + 1; y++) {
+            carveCorridor(midX - 1, y, zid);
+            carveCorridor(midX, y, zid);
+          }
+          for (let x = midX; x <= r2Left - 1; x++) {
+            carveCorridor(x, yB, zid);
+            carveCorridor(x, yB + 1, zid);
+          }
+          addGate([{ tx: r1Right + 1, ty: yA }, { tx: r1Right + 1, ty: yA + 1 }], false, room1.id, zid);
+          addGate([{ tx: r2Left - 1, ty: yB }, { tx: r2Left - 1, ty: yB + 1 }], false, room2.id, zid);
+        } else {
+          if (cell1.gy > cell2.gy) { [cell1, cell2] = [cell2, cell1]; [room1, room2] = [room2, room1]; }
+          const r1Bot = room1.y + room1.h - 1;
+          const r2Top = room2.y;
+          const xMin1 = Math.max(room1.x + 1, cell1.gx * CELL_W + 2);
+          const xMax1 = Math.min(room1.x + room1.w - 3, (cell1.gx + 1) * CELL_W - 4);
+          const xMin2 = Math.max(room2.x + 1, cell2.gx * CELL_W + 2);
+          const xMax2 = Math.min(room2.x + room2.w - 3, (cell2.gx + 1) * CELL_W - 4);
+          const ovMin = Math.max(xMin1, xMin2);
+          const ovMax = Math.min(xMax1, xMax2);
+          const xA = ovMax >= ovMin ? randInt(ovMin, ovMax) : randInt(Math.min(xMin1, xMax1), Math.max(xMin1, xMax1));
+          const xB = ovMax >= ovMin ? xA : randInt(Math.min(xMin2, xMax2), Math.max(xMin2, xMax2));
+          const midY = Math.floor((r1Bot + 1 + r2Top) / 2);
+
+          for (let y = r1Bot + 1; y <= midY; y++) {
+            carveCorridor(xA, y, zid);
+            carveCorridor(xA + 1, y, zid);
+          }
+          for (let x = Math.min(xA, xB); x <= Math.max(xA, xB) + 1; x++) {
+            carveCorridor(x, midY - 1, zid);
+            carveCorridor(x, midY, zid);
+          }
+          for (let y = midY; y <= r2Top - 1; y++) {
+            carveCorridor(xB, y, zid);
+            carveCorridor(xB + 1, y, zid);
+          }
+          addGate([{ tx: xA, ty: r1Bot + 1 }, { tx: xA + 1, ty: r1Bot + 1 }], true, room1.id, zid);
+          addGate([{ tx: xB, ty: r2Top - 1 }, { tx: xB + 1, ty: r2Top - 1 }], true, room2.id, zid);
+        }
+      }
+
+      const startRoomId = cellToRoom[0];
+      const adjList = Array.from({ length: state.rooms.length }, () => []);
+      for (const [a, b] of roomEdges) {
+        adjList[a].push(b);
+        adjList[b].push(a);
+      }
+      const distRoom = Array(state.rooms.length).fill(-1);
+      const q = [startRoomId];
+      distRoom[startRoomId] = 0;
+      let farthestId = startRoomId;
+      while (q.length > 0) {
+        const cur = q.shift();
+        if (distRoom[cur] > distRoom[farthestId]) farthestId = cur;
+        for (const nxt of adjList[cur]) {
+          if (distRoom[nxt] === -1) {
+            distRoom[nxt] = distRoom[cur] + 1;
+            q.push(nxt);
+          }
+        }
+      }
+
+      const startRoom = state.rooms[startRoomId];
+      const endRoom = state.rooms[farthestId];
+      markProtected(startRoom.cx, startRoom.cy, 2);
+      markProtected(endRoom.cx, endRoom.cy, 2);
+
+      const canBlock = (tx, ty) => {
+        if (protectedTiles.has(`${tx},${ty}`)) return false;
+        return state.map[ty] && state.map[ty][tx] === TILE_FLOOR;
+      };
+      const placePillar = (tx, ty, makeVoid = false) => {
+        if (!canBlock(tx, ty)) return;
+        state.map[ty][tx] = makeVoid ? TILE_VOID : TILE_WALL;
+        if (makeVoid) state.zoneMap[ty][tx] = -1;
+      };
+
+      for (const r of state.rooms) {
+        if (r.id === startRoomId) continue;
+
+        if (r.isMega) {
+          if (r.horiz) {
+            for (let x = r.x + 3; x <= r.x + r.w - 4; x += 4) {
+              placePillar(x, r.y + 2);
+              placePillar(x, r.y + r.h - 3);
+            }
+          } else {
+            for (let y = r.y + 3; y <= r.y + r.h - 4; y += 4) {
+              placePillar(r.x + 2, y);
+              placePillar(r.x + r.w - 3, y);
+            }
+          }
+        } else if (r.arch === 'pillars4' && r.w >= 7 && r.h >= 7) {
+          placePillar(r.x + 2, r.y + 2);
+          placePillar(r.x + r.w - 3, r.y + 2);
+          placePillar(r.x + 2, r.y + r.h - 3);
+          placePillar(r.x + r.w - 3, r.y + r.h - 3);
+        } else if (r.arch === 'centerBlock' && r.id !== farthestId && r.w >= 7 && r.h >= 7) {
+          for (let dy = 0; dy <= 1; dy++) {
+            for (let dx = 0; dx <= 1; dx++) {
+              placePillar(r.cx - 1 + dx, r.cy - 1 + dy);
+            }
+          }
+        } else if (r.arch === 'lshape' && r.w >= 7 && r.h >= 7) {
+          const corners = [
+            { x0: r.x, y0: r.y },
+            { x0: r.x + r.w - 3, y0: r.y },
+            { x0: r.x, y0: r.y + r.h - 3 },
+            { x0: r.x + r.w - 3, y0: r.y + r.h - 3 },
+          ].sort(() => Math.random() - 0.5);
+          for (const c of corners) {
+            let safe = true;
+            for (let dy = 0; dy < 3 && safe; dy++) {
+              for (let dx = 0; dx < 3 && safe; dx++) {
+                if (!canBlock(c.x0 + dx, c.y0 + dy)) safe = false;
+              }
+            }
+            if (safe) {
+              for (let dy = 0; dy < 3; dy++) {
+                for (let dx = 0; dx < 3; dx++) {
+                  placePillar(c.x0 + dx, c.y0 + dy, true);
+                }
+              }
+              break;
+            }
+          }
+        } else if (r.arch === 'partition' && r.w >= 6 && r.h >= 6) {
+          if (Math.random() < 0.5) {
+            for (let dx = -1; dx <= 1; dx++) placePillar(r.cx + dx, r.cy);
+          } else {
+            for (let dy = -1; dy <= 1; dy++) placePillar(r.cx, r.cy + dy);
+          }
+        }
+      }
+
+      this.wrapWallsAroundFloors();
+
+      state.map[endRoom.cy][endRoom.cx] = TILE_STAIRS;
+      const returnY = Math.max(startRoom.y + 1, startRoom.cy - 1);
+      state.map[returnY][startRoom.cx] = TILE_RETURN;
+
+      const pickFloorTileInRoom = (r, minDistFromStart = 0) => {
+        for (let tries = 0; tries < 25; tries++) {
+          const tx = randInt(r.x + 1, r.x + r.w - 2);
+          const ty = randInt(r.y + 1, r.y + r.h - 2);
+          if (state.map[ty][tx] !== TILE_FLOOR) continue;
+          const wx = tx * TILE + 16;
+          const wy = ty * TILE + 16;
+          if (minDistFromStart > 0 && dist(wx, wy, startRoom.cx * TILE + 16, startRoom.cy * TILE + 16) < minDistFromStart) continue;
+          return { x: wx, y: wy };
+        }
+        return null;
+      };
+
+      state.rooms.forEach(r => {
+        const corners = [
+          [r.x + 1, r.y + 1],
+          [r.x + r.w - 2, r.y + r.h - 2],
+        ];
+        for (const [tx, ty] of corners) {
+          if (state.map[ty][tx] === TILE_FLOOR) {
+            state.torches.push({ x: tx * TILE + 16, y: ty * TILE + 16 });
+          }
+        }
+
+        const propCount = r.isMega ? randInt(4, 6) : randInt(2, 3);
+        for (let p = 0; p < propCount; p++) {
+          const pt = pickFloorTileInRoom(r, 64);
+          if (!pt) continue;
+          state.props.push({
+            x: pt.x,
+            y: pt.y,
+            hp: 16 + floor * 4,
+            type: Math.random() < 0.34 ? 'barrel' : 'crate',
+          });
+        }
+
+        if (r.id === startRoomId) return;
+
+        const baseEnemies = r.isMega ? randInt(4, 6) : randInt(2, 4);
+        const enemyCount = baseEnemies + Math.min(3, Math.floor(floor / 2));
+        for (let e = 0; e < enemyCount; e++) {
+          const pt = pickFloorTileInRoom(r, 0);
+          if (pt) EntitySystem.spawnEnemy(pt.x, pt.y, floor);
+        }
+      });
+
+      return { x: startRoom.cx * TILE + 16, y: startRoom.cy * TILE + 16 };
+    },
+
+    isSolid(wx, wy, ignoreDoors = false) {
+      const tx = Math.floor(wx / TILE);
+      const ty = Math.floor(wy / TILE);
+      if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;
+      const t = state.map[ty][tx];
+      if (t === TILE_VOID || t === TILE_WALL) return true;
+      if (!ignoreDoors && this.getClosedDoorAtTile(tx, ty)) return true;
+      return false;
+    },
+
+    moveWithCollision(ent, dx, dy, isPlayer = false) {
+      const r = ent.r || 10;
+      const nx = ent.x + dx;
+
+      if (isPlayer) {
+        const probePoints = [
+          [nx - r - 2, ent.y], [nx + r + 2, ent.y],
+          [ent.x, ent.y + dy - r - 2], [ent.x, ent.y + dy + r + 2],
+        ];
+        for (const [px, py] of probePoints) {
+          const dr = this.getClosedDoorAtTile(Math.floor(px / TILE), Math.floor(py / TILE));
+          if (dr) CombatSystem.smashDoor(dr);
+        }
+      }
+
+      if (
+        !this.isSolid(nx - r, ent.y - r) &&
+        !this.isSolid(nx + r, ent.y - r) &&
+        !this.isSolid(nx - r, ent.y + r) &&
+        !this.isSolid(nx + r, ent.y + r)
+      ) {
+        ent.x = nx;
+      }
+      const ny = ent.y + dy;
+      if (
+        !this.isSolid(ent.x - r, ny - r) &&
+        !this.isSolid(ent.x + r, ny - r) &&
+        !this.isSolid(ent.x - r, ny + r) &&
+        !this.isSolid(ent.x + r, ny + r)
+      ) {
+        ent.y = ny;
+      }
+    },
+
+    isWalkableTile(tx, ty) {
+      if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return false;
+      const t = state.map[ty][tx];
+      if (t === TILE_VOID || t === TILE_WALL) return false;
+      if (this.getClosedDoorAtTile(tx, ty)) return false;
+      return true;
+    },
+
+    hasLineOfSight(x1, y1, x2, y2, r = 6) {
+      const d = dist(x1, y1, x2, y2);
+      if (d < 4) return true;
+      const steps = Math.ceil(d / 10);
+      const nx = -(y2 - y1) / d;
+      const ny = (x2 - x1) / d;
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const px = x1 + (x2 - x1) * t;
+        const py = y1 + (y2 - y1) * t;
+        if (
+          this.isSolid(px, py) ||
+          this.isSolid(px + nx * r, py + ny * r) ||
+          this.isSolid(px - nx * r, py - ny * r)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    },
+
+    findPath(x1, y1, x2, y2, maxIter = 320) {
+      const sx = Math.floor(x1 / TILE);
+      const sy = Math.floor(y1 / TILE);
+      const gx = Math.floor(x2 / TILE);
+      const gy = Math.floor(y2 / TILE);
+      if (sx === gx && sy === gy) return [{ x: x2, y: y2 }];
+      if (!this.isWalkableTile(gx, gy)) return [];
+
+      const key = (x, y) => y * MAP_W + x;
+      const startKey = key(sx, sy);
+      const goalKey = key(gx, gy);
+
+      const open = [{ x: sx, y: sy, g: 0, f: Math.abs(gx - sx) + Math.abs(gy - sy) }];
+      const gScore = new Map([[startKey, 0]]);
+      const cameFrom = new Map();
+      const closed = new Set();
+
+      const dirs = [
+        [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+        [1, 1, 1.414], [-1, 1, 1.414], [1, -1, 1.414], [-1, -1, 1.414],
+      ];
+
+      let iter = 0;
+      while (open.length > 0 && iter++ < maxIter) {
+        let bestIdx = 0;
+        for (let i = 1; i < open.length; i++) {
+          if (open[i].f < open[bestIdx].f) bestIdx = i;
+        }
+        const cur = open.splice(bestIdx, 1)[0];
+        const cKey = key(cur.x, cur.y);
+        if (closed.has(cKey)) continue;
+        closed.add(cKey);
+
+        if (cKey === goalKey) {
+          const path = [];
+          let trace = goalKey;
+          while (trace !== startKey && cameFrom.has(trace)) {
+            const tx = trace % MAP_W;
+            const ty = Math.floor(trace / MAP_W);
+            path.push({ x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2 });
+            trace = cameFrom.get(trace);
+          }
+          path.reverse();
+          return path;
+        }
+
+        for (const [dx, dy, cost] of dirs) {
+          const nx = cur.x + dx;
+          const ny = cur.y + dy;
+          if (!this.isWalkableTile(nx, ny)) continue;
+          if (dx !== 0 && dy !== 0) {
+            if (!this.isWalkableTile(cur.x + dx, cur.y) || !this.isWalkableTile(cur.x, cur.y + dy)) {
+              continue;
+            }
+          }
+          const nKey = key(nx, ny);
+          if (closed.has(nKey)) continue;
+          const ng = cur.g + cost;
+          if (ng < (gScore.get(nKey) ?? Infinity)) {
+            gScore.set(nKey, ng);
+            cameFrom.set(nKey, cKey);
+            const h = Math.hypot(gx - nx, gy - ny);
+            open.push({ x: nx, y: ny, g: ng, f: ng + h });
+          }
+        }
+      }
+      return [];
+    },
+
+    moveSmart(ent, targetX, targetY, speed, dt) {
+      ent.pathCd = Math.max(0, (ent.pathCd || 0) - dt);
+      if (this.hasLineOfSight(ent.x, ent.y, targetX, targetY, (ent.r || 8) * 0.85)) {
+        ent.path = [];
+        const ang = Math.atan2(targetY - ent.y, targetX - ent.x);
+        this.moveWithCollision(ent, Math.cos(ang) * speed * dt, Math.sin(ang) * speed * dt);
+        return;
+      }
+
+      if (!ent.path || ent.path.length === 0 || ent.pathCd <= 0) {
+        ent.path = this.findPath(ent.x, ent.y, targetX, targetY);
+        ent.pathCd = 0.22;
+      }
+
+      if (ent.path.length > 0) {
+        const wp = ent.path[0];
+        if (dist(ent.x, ent.y, wp.x, wp.y) < 10) ent.path.shift();
+        const nextWp = ent.path[0] || wp;
+        const ang = Math.atan2(nextWp.y - ent.y, nextWp.x - ent.x);
+        this.moveWithCollision(ent, Math.cos(ang) * speed * dt, Math.sin(ang) * speed * dt);
+      }
+    },
+  };
+
+  // =========================================================================
+  // [SECTION 5] EntitySystem : プレイヤー・ペット・敵・ボス・ドロップ・破片
+  // =========================================================================
+  const EntitySystem = {
+    nextEnemyId: 1,
+
+    createPlayer(x, y) {
+      return {
+        x,
+        y,
+        r: 10,
+        hp: 100,
+        maxHp: 100,
+        mp: 80,
+        maxMp: 80,
+        level: 1,
+        exp: 0,
+        nextExp: 35,
+        gold: 30,
+        speed: 215,
+        autoAtkCd: 0,
+        invuln: 0,
+        facing: 0,
+        speedBuff: 0,
+        atkBuff: 0,
+      };
+    },
+
+    spawnEquippedPet() {
+      const p = state.player;
+      if (!p) return;
+      const def = getPetDef(state.equippedPetId);
+      state.pet = {
+        id: def.id,
+        role: def.role,
+        x: p.x + 22,
+        y: p.y + 12,
+        r: 8,
+        speed: def.speed,
+        atkCd: 0,
+        healCd: 0,
+        spinFx: 0,
+        path: [],
+        pathCd: 0,
+      };
+    },
+
+    spawnEnemy(x, y, floor) {
+      const roll = Math.random();
+      let kind = 'scrapper';
+      if (roll > 0.72) kind = 'heavy';
+      else if (roll > 0.42) kind = 'welder';
+
+      const hpMult = 1 + (floor - 1) * 0.32;
+      const atkMult = 1 + (floor - 1) * 0.22;
+      const base = {
+        scrapper: { hp: 34, atk: 9, speed: 96, r: 10, exp: 12, gold: 8, color: '#ef4444' },
+        welder:   { hp: 26, atk: 11, speed: 78, r: 10, exp: 15, gold: 10, color: '#f97316' },
+        heavy:    { hp: 62, atk: 15, speed: 66, r: 13, exp: 24, gold: 16, color: '#a855f7' },
+      }[kind];
+
+      state.enemies.push({
+        id: this.nextEnemyId++,
+        kind,
+        isBoss: false,
+        x,
+        y,
+        r: base.r,
+        hp: Math.round(base.hp * hpMult),
+        maxHp: Math.round(base.hp * hpMult),
+        atk: Math.round(base.atk * atkMult),
+        speed: base.speed,
+        exp: base.exp,
+        gold: base.gold,
+        color: base.color,
+        shootCd: rand(0.8, 1.8),
+        hitFlash: 0,
+        stunTimer: 0,
+        vx: 0,
+        vy: 0,
+      });
+    },
+
+    spawnBoss(x, y, floor, isMajor) {
+      const scale = 1 + (floor - 1) * 0.35;
+      const hp = Math.round((isMajor ? 460 : 240) * scale);
+      const atk = Math.round((isMajor ? 22 : 16) * (1 + (floor - 1) * 0.18));
+      state.enemies.push({
+        id: this.nextEnemyId++,
+        kind: isMajor ? 'majorBoss' : 'midBoss',
+        isBoss: true,
+        isMajor,
+        bossTitle: isMajor ? `【大ボス】鉄鋼魔王 Lv.${floor}` : `【中ボス】重機解体長 Lv.${floor}`,
+        x,
+        y,
+        r: isMajor ? 20 : 16,
+        hp,
+        maxHp: hp,
+        atk,
+        speed: isMajor ? 82 : 94,
+        exp: isMajor ? 180 : 95,
+        gold: isMajor ? 120 : 60,
+        color: isMajor ? '#dc2626' : '#f59e0b',
+        shootCd: 1.5,
+        dashCd: 3.2,
+        hitFlash: 0,
+        stunTimer: 0,
+        vx: 0,
+        vy: 0,
+      });
+    },
+
+    spawnDrop(x, y, kind, payload = null) {
+      const ang = rand(0, Math.PI * 2);
+      const spd = rand(38, 86);
+      state.drops.push({
+        kind,
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        z: 10,
+        vz: rand(70, 120),
+        item: payload,
+        bob: rand(0, Math.PI * 2),
+      });
+    },
+
+    spawnDebris(x, y, count, colors, stain = true) {
+      for (let i = 0; i < count; i++) {
+        const ang = rand(0, Math.PI * 2);
+        const spd = rand(50, 175);
+        state.debris.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          size: randInt(2, 5),
+          color: colors[randInt(0, colors.length - 1)],
+          life: rand(0.24, 0.55),
+          stain,
+        });
+      }
+    },
+
+    addText(x, y, text, color = '#ffffff', size = 12) {
+      state.texts.push({ x, y, text, color, size, life: 0.72, maxLife: 0.72 });
+    },
+
+    grantExp(amount) {
+      const p = state.player;
+      p.exp += amount;
+      while (p.exp >= p.nextExp) {
+        p.exp -= p.nextExp;
+        p.level += 1;
+        p.nextExp = Math.round(p.nextExp * 1.38 + 15);
+        p.maxHp += 16;
+        p.hp = p.maxHp;
+        p.maxMp += 8;
+        p.mp = p.maxMp;
+        AudioSystem.levelUp();
+        this.addText(p.x, p.y - 26, `RANK UP! ${p.level}`, '#a3e635', 15);
+        UISystem.toast(`RANK ${p.level} に到達！ HP/ST全回復`, 'text-lime-300');
+      }
+    },
+  };
+
+  // =========================================================================
+  // [SECTION 6] CombatSystem : 接触オート殴打・工具スキル・投擲・感電・爆発
+  // =========================================================================
+  const CombatSystem = {
+    getPlayerAtkMult() {
+      return state.player && state.player.atkBuff > 0 ? 1.35 : 1.0;
+    },
+
+    tryAutoAttack() {
+      const p = state.player;
+      if (!p || p.autoAtkCd > 0) return;
+
+      const activeW = state.hotbar[state.activeSlot];
+      const baseAtk = activeW && activeW.category === 'weapon' ? Math.round(activeW.atk * 0.72) : 10;
+      const reach = 46;
+
+      let target = null;
+      let targetKind = null;
+      let bestDist = reach;
+
+      for (const e of state.enemies) {
+        const d = dist(p.x, p.y, e.x, e.y) - e.r;
+        if (d < bestDist) {
+          bestDist = d;
+          target = e;
+          targetKind = 'enemy';
+        }
+      }
+      if (!target) {
+        for (const pr of state.props) {
+          const d = dist(p.x, p.y, pr.x, pr.y) - 12;
+          if (d < bestDist) {
+            bestDist = d;
+            target = pr;
+            targetKind = 'prop';
+          }
+        }
+      }
+      if (!target) return;
+
+      p.autoAtkCd = 0.26;
+      const ang = Math.atan2(target.y - p.y, target.x - p.x);
+      p.facing = ang;
+      AudioSystem.autoSlash();
+
+      state.slashes.push({
+        x: p.x + Math.cos(ang) * 16,
+        y: p.y + Math.sin(ang) * 16,
+        ang,
+        color: activeW && activeW.category === 'weapon' ? activeW.color : '#facc15',
+        life: 0.14,
+        maxLife: 0.14,
+      });
+
+      const finalDmg = Math.round((baseAtk + p.level * 2) * this.getPlayerAtkMult());
+      if (targetKind === 'enemy') {
+        this.damageEnemy(target, finalDmg, ang, 110);
+      } else {
+        this.damageProp(target, finalDmg + 6);
+      }
+    },
+
+    castWeaponSkill(isHold = false) {
+      if (state.mode !== 'play' || state.modalOpen || dragState.active) return;
+      const p = state.player;
+      const w = state.hotbar[state.activeSlot];
+      if (!w || w.category !== 'weapon') {
+        if (!isHold) UISystem.toast('工具がセットされていません', 'text-amber-300');
+        return;
+      }
+      if (w.cdLeft > 0) return;
+      if (p.mp < w.mpCost) {
+        if (!isHold) UISystem.toast('ST（スタミナ）が足りません', 'text-cyan-300');
+        return;
+      }
+
+      p.mp -= w.mpCost;
+      w.cdLeft = w.cd;
+      const ang = Math.atan2(mouse.worldY - p.y, mouse.worldX - p.x);
+      p.facing = ang;
+
+      const shots = w.burst || 1;
+      for (let b = 0; b < shots; b++) {
+        state.burstQueue.push({ delay: b * 0.085, weapon: w, ang });
+      }
+    },
+
+    fireWeaponVolley(w, baseAng) {
+      const p = state.player;
+      AudioSystem.skillCast();
+      const count = w.count || 1;
+      const spread = count > 1 ? 0.16 : 0;
+      const dmg = Math.round((w.atk + p.level * 2) * this.getPlayerAtkMult());
+
+      for (let i = 0; i < count; i++) {
+        const offset = (i - (count - 1) / 2) * spread;
+        const ang = baseAng + offset;
+        const life = w.range / w.speed;
+        state.projectiles.push({
+          from: 'player',
+          kind: w.type,
+          x: p.x + Math.cos(ang) * 14,
+          y: p.y + Math.sin(ang) * 14,
+          vx: Math.cos(ang) * w.speed,
+          vy: Math.sin(ang) * w.speed,
+          atk: dmg,
+          color: w.color,
+          r: w.type === 'burner' ? 8 : w.type === 'saw' ? 9 : 6,
+          pierce: w.pierce || 0,
+          explosive: !!w.explosive,
+          boomerang: !!w.boomerang,
+          life,
+          maxLife: life,
+          hitIds: new Set(),
+          rot: 0,
+        });
+      }
+    },
+
+    throwItem(item, targetX, targetY) {
+      const p = state.player;
+      const ang = Math.atan2(targetY - p.y, targetX - p.x);
+      const d = clamp(dist(p.x, p.y, targetX, targetY), 55, 290);
+      const speed = 460;
+      const life = d / speed;
+      const dmg = item.category === 'weapon'
+        ? Math.round((item.atk * 2.1 + p.level * 3) * this.getPlayerAtkMult())
+        : 24 + state.floor * 5;
+
+      AudioSystem.throwWhoosh();
+      state.projectiles.push({
+        from: 'player',
+        kind: 'thrown',
+        item,
+        x: p.x + Math.cos(ang) * 14,
+        y: p.y + Math.sin(ang) * 14,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        atk: dmg,
+        color: '#facc15',
+        r: 11,
+        pierce: 0,
+        life,
+        maxLife: life,
+        hitIds: new Set(),
+        rot: 0,
+      });
+    },
+
+    resolveThrownImpact(pr, hitEnemy = null) {
+      const it = pr.item;
+      if (it.category === 'consumable' && it.type === 'energy') {
+        this.shockBurst(pr.x, pr.y, 84, Math.round(pr.atk * 0.8));
+        return;
+      }
+      if (it.category === 'consumable' && it.type === 'ramen') {
+        this.explode(pr.x, pr.y, 92, pr.atk * 2 + 25, true);
+        EntitySystem.addText(pr.x, pr.y - 24, 'HOT BOOM!!', '#fb923c', 15);
+        return;
+      }
+
+      AudioSystem.throwClang();
+      if (hitEnemy) {
+        state.shake = Math.max(state.shake, 6);
+        EntitySystem.addText(hitEnemy.x, hitEnemy.y - 26, 'SMASH!', '#f43f5e', 14);
+        EntitySystem.spawnDebris(pr.x, pr.y, 10, ['#facc15', '#ffffff', '#f43f5e'], false);
+        this.damageEnemy(hitEnemy, pr.atk, Math.atan2(pr.vy, pr.vx), 190);
+      }
+      EntitySystem.spawnDrop(pr.x, pr.y, 'item', it);
+    },
+
+    shockBurst(x, y, radius, dmg) {
+      AudioSystem.shock();
+      state.shake = Math.max(state.shake, 6);
+      state.shockZones.push({ x, y, radius, life: 0.45, maxLife: 0.45 });
+      EntitySystem.spawnDebris(x, y, 14, ['#38bdf8', '#fde047', '#ffffff'], false);
+      EntitySystem.addText(x, y - 22, 'SHOCK STUN!', '#38bdf8', 14);
+
+      for (const e of [...state.enemies]) {
+        if (dist(x, y, e.x, e.y) <= radius + e.r) {
+          e.stunTimer = Math.max(e.stunTimer || 0, e.isBoss ? 1.8 : 3.5);
+          this.damageEnemy(e, dmg, Math.atan2(e.y - y, e.x - x), 60);
+        }
+      }
+    },
+
+    explode(x, y, radius, dmg, fromPlayer = true) {
+      AudioSystem.explode();
+      state.shake = Math.max(state.shake, 9);
+      DecalLayer.stampScorch(x, y, radius * 0.55);
+      EntitySystem.spawnDebris(x, y, 16, ['#fb923c', '#facc15', '#ef4444', '#27272a'], true);
+
+      for (const e of [...state.enemies]) {
+        if (dist(x, y, e.x, e.y) <= radius + e.r) {
+          this.damageEnemy(e, dmg, Math.atan2(e.y - y, e.x - x), 160);
+        }
+      }
+      for (const pr of [...state.props]) {
+        if (dist(x, y, pr.x, pr.y) <= radius + 12) {
+          this.damageProp(pr, dmg);
+        }
+      }
+      if (!fromPlayer && state.player && dist(x, y, state.player.x, state.player.y) <= radius) {
+        this.damagePlayer(Math.round(dmg * 0.55));
+      }
+    },
+
+    damageEnemy(e, dmg, knockAng = 0, knockSpd = 90) {
+      if (e.hp <= 0) return;
+      const finalDmg = e.stunTimer > 0 ? Math.round(dmg * 1.3) : dmg;
+      e.hp -= finalDmg;
+      e.hitFlash = 0.12;
+      const kbScale = e.isBoss ? 0.25 : 1.0;
+      e.vx += Math.cos(knockAng) * knockSpd * kbScale;
+      e.vy += Math.sin(knockAng) * knockSpd * kbScale;
+      AudioSystem.hit();
+      EntitySystem.addText(e.x, e.y - 14, `-${finalDmg}`, e.stunTimer > 0 ? '#38bdf8' : '#fef08a', e.isBoss ? 14 : 12);
+      EntitySystem.spawnDebris(e.x, e.y, 4, [e.color, '#71717a', '#facc15'], true);
+
+      if (e.hp <= 0) {
+        state.kills += 1;
+        state.shake = Math.max(state.shake, e.isBoss ? 12 : 4);
+        EntitySystem.spawnDebris(e.x, e.y, e.isBoss ? 28 : 14, [e.color, '#991b1b', '#52525b', '#facc15'], true);
+        EntitySystem.grantExp(e.exp);
+
+        const coinCount = e.isBoss ? 10 : randInt(2, 4);
+        for (let i = 0; i < coinCount; i++) {
+          EntitySystem.spawnDrop(e.x, e.y, 'coin', { value: Math.max(2, Math.round(e.gold / coinCount)) });
+        }
+
+        if (e.isBoss) {
+          state.chests.push({
+            x: e.x,
+            y: e.y,
+            floor: state.floor,
+            isMajor: !!e.isMajor,
+            opened: false,
+          });
+          AudioSystem.uniqueDrop();
+          UISystem.toast(`🏆 ${e.bossTitle} 撃破！ ガチャチェストが出現！`, 'text-yellow-300 font-bold');
+        } else {
+          const r = Math.random();
+          if (r < 0.34) {
+            const w = ItemFactory.createWeapon(Math.max(1, state.floor));
+            EntitySystem.spawnDrop(e.x, e.y, 'item', w);
+            if (w.rarity === 'legend') {
+              AudioSystem.legendDrop();
+              UISystem.toast(`👑 真の固有ユニーク出現!! ${w.name}`, 'text-yellow-300 font-bold');
+            } else if (w.rarity === 'unique') {
+              AudioSystem.uniqueDrop();
+              UISystem.toast(`★ユニーク工具ドロップ: ${w.name}`, 'text-rose-400 font-bold');
+            }
+          } else if (r < 0.54) {
+            EntitySystem.spawnDrop(e.x, e.y, 'item', ItemFactory.createFood(Math.max(1, state.floor)));
+          }
+        }
+
+        const idx = state.enemies.indexOf(e);
+        if (idx >= 0) state.enemies.splice(idx, 1);
+      }
+    },
+
+    damageProp(pr, dmg) {
+      if (pr.hp <= 0) return;
+      pr.hp -= dmg;
+      AudioSystem.potBreak();
+      EntitySystem.spawnDebris(pr.x, pr.y, 5, pr.type === 'barrel' ? ['#dc2626', '#fbbf24'] : ['#b45309', '#78350f'], true);
+
+      if (pr.hp <= 0) {
+        const idx = state.props.indexOf(pr);
+        if (idx >= 0) state.props.splice(idx, 1);
+
+        if (pr.type === 'barrel') {
+          this.explode(pr.x, pr.y, 74, 34 + state.floor * 10, true);
+        } else {
+          EntitySystem.spawnDebris(pr.x, pr.y, 10, ['#b45309', '#92400e', '#52525b'], true);
+          if (Math.random() < 0.55) EntitySystem.spawnDrop(pr.x, pr.y, 'coin', { value: randInt(4, 10) });
+          if (Math.random() < 0.28) EntitySystem.spawnDrop(pr.x, pr.y, 'item', ItemFactory.createFood(Math.max(1, state.floor)));
+        }
+      }
+    },
+
+    smashDoor(dr) {
+      if (!dr || dr.open) return;
+      dr.open = true;
+      state.exploredZones.add(dr.zoneA);
+      state.exploredZones.add(dr.zoneB);
+      state.shake = Math.max(state.shake, 5);
+      AudioSystem.doorOpen();
+      for (const t of dr.tiles) {
+        const tx = t.tx * TILE + TILE / 2;
+        const ty = t.ty * TILE + TILE / 2;
+        EntitySystem.spawnDebris(tx, ty, 10, ['#eab308', '#52525b', '#71717a', '#27272a', '#facc15'], true);
+      }
+      EntitySystem.addText(dr.x, dr.y - 10, 'CRASH!', '#facc15', 11);
+    },
+
+    damagePlayer(dmg) {
+      const p = state.player;
+      if (!p || p.invuln > 0 || state.mode !== 'play') return;
+      p.hp = Math.max(0, p.hp - dmg);
+      p.invuln = 0.55;
+      state.shake = Math.max(state.shake, 7);
+      AudioSystem.hurt();
+      EntitySystem.addText(p.x, p.y - 18, `-${dmg}`, '#f43f5e', 14);
+      EntitySystem.spawnDebris(p.x, p.y, 6, ['#f43f5e', '#facc15'], true);
+
+      if (p.hp <= 0) {
+        state.mode = 'gameover';
+        document.getElementById('resFloor').textContent = `${state.maxFloor}F`;
+        document.getElementById('resLevel').textContent = `${p.level}`;
+        document.getElementById('resKills').textContent = `${state.kills}`;
+        document.getElementById('resGold').textContent = `${state.totalGold} SC`;
+        document.getElementById('gameOverScreen').classList.remove('hidden');
+        UISystem.closeAllModals();
+        InventoryDnD.cancel();
+      }
+    },
+  };
+
+  // =========================================================================
+  // [SECTION 7] UISystem : HUD・ミニマップ・インベントリ・ガチャチェスト演出
+  // =========================================================================
+  const UISystem = {
+    toast(msg, colorClass = 'text-yellow-300') {
+      const area = document.getElementById('toastArea');
+      if (!area) return;
+      const existing = Array.from(area.children).find(el => el.dataset.msg === msg);
+      if (existing) return;
+
+      const el = document.createElement('div');
+      el.dataset.msg = msg;
+      el.className = `retro-panel rounded px-3 py-1 text-xs sm:text-sm ${colorClass}`;
+      el.textContent = msg;
+      area.appendChild(el);
+      setTimeout(() => el.remove(), 2200);
+    },
+
+    updateHud() {
+      const p = state.player;
+      if (!p) return;
+
+      let floorLabel = `${state.floor}F: TOWER`;
+      if (state.floor === 0) floorLabel = '0F: WAITING ROOM';
+      else if (state.floor % 10 === 0) floorLabel = `${state.floor}F: BOSS ARENA`;
+      else if (state.floor % 5 === 0) floorLabel = `${state.floor}F: MID-BOSS`;
+
+      document.getElementById('uiFloor').textContent = floorLabel;
+      document.getElementById('uiLevel').textContent = `RANK.${p.level}`;
+      document.getElementById('uiGold').textContent = `${p.gold} SC`;
+
+      document.getElementById('uiHpBar').style.width = `${clamp((p.hp / p.maxHp) * 100, 0, 100)}%`;
+      document.getElementById('uiHpText').textContent = `${Math.ceil(p.hp)}/${p.maxHp}`;
+      document.getElementById('uiMpBar').style.width = `${clamp((p.mp / p.maxMp) * 100, 0, 100)}%`;
+      document.getElementById('uiMpText').textContent = `${Math.floor(p.mp)}/${p.maxMp}`;
+      document.getElementById('uiExpBar').style.width = `${clamp((p.exp / p.nextExp) * 100, 0, 100)}%`;
+
+      const buffsEl = document.getElementById('uiBuffs');
+      let buffHtml = '';
+      if (p.speedBuff > 0) buffHtml += `<span class="px-1.5 py-0.2 rounded bg-cyan-900/80 text-cyan-300 border border-cyan-500">⚡SPD+${p.speedBuff.toFixed(0)}s</span>`;
+      if (p.atkBuff > 0) buffHtml += `<span class="px-1.5 py-0.2 rounded bg-orange-900/80 text-orange-300 border border-orange-500">🔥ATK+${p.atkBuff.toFixed(0)}s</span>`;
+      buffsEl.innerHTML = buffHtml;
+
+      const petDef = getPetDef(state.equippedPetId);
+      const petLv = state.petLevels[petDef.id] || 1;
+      document.getElementById('uiPetIcon').textContent = petDef.icon;
+      document.getElementById('uiPetName').textContent = petDef.name;
+      document.getElementById('uiPetLv').textContent = `Lv.${petLv}`;
+
+      const activeBoss = state.enemies.find(e => e.isBoss && DungeonSystem.isTileExplored(e.x, e.y));
+      const bossHud = document.getElementById('bossHud');
+      if (activeBoss) {
+        bossHud.classList.remove('hidden');
+        document.getElementById('bossName').textContent = activeBoss.bossTitle;
+        document.getElementById('bossHpText').textContent = `${Math.ceil(activeBoss.hp)}/${activeBoss.maxHp}`;
+        document.getElementById('bossHpBar').style.width = `${clamp((activeBoss.hp / activeBoss.maxHp) * 100, 0, 100)}%`;
+      } else {
+        bossHud.classList.add('hidden');
+      }
+
+      const aw = state.hotbar[state.activeSlot];
+      const awName = document.getElementById('awName');
+      const awAffix = document.getElementById('awAffix');
+      if (aw && aw.category === 'weapon') {
+        awName.textContent = `${aw.icon} ${aw.name}`;
+        awName.className = `font-bold rarity-${aw.rarity}`;
+        awAffix.textContent = aw.affixes.length ? `[${aw.affixes.join(' / ')}]` : '';
+      } else if (aw) {
+        awName.textContent = `${aw.icon} ${aw.name}`;
+        awName.className = `font-bold rarity-${aw.rarity || 'common'}`;
+        awAffix.textContent = aw.affixes.length ? `[${aw.affixes.join(' / ')}]` : '';
+      } else {
+        awName.textContent = '空きスロット';
+        awName.className = 'font-bold text-gray-500';
+        awAffix.textContent = '工具をドラッグして装備';
+      }
+
+      for (let i = 0; i < 4; i++) {
+        const w = state.hotbar[i];
+        const ov = document.getElementById(`hbCd_${i}`);
+        if (ov) {
+          const pct = w && w.category === 'weapon' && w.cd > 0 ? clamp((w.cdLeft / w.cd) * 100, 0, 100) : 0;
+          ov.style.height = `${pct}%`;
+        }
+      }
+    },
+
+    drawMinimap() {
+      mmCtx.fillStyle = '#060608';
+      mmCtx.fillRect(0, 0, mmCanvas.width, mmCanvas.height);
+      if (!state.player || !state.map.length) return;
+
+      const s = 3;
+      for (let y = 0; y < MAP_H; y++) {
+        for (let x = 0; x < MAP_W; x++) {
+          const t = state.map[y][x];
+          if (t === TILE_VOID) continue;
+          if (t === TILE_WALL) {
+            mmCtx.fillStyle = '#475569';
+            mmCtx.fillRect(x * s, y * s, s, s);
+            continue;
+          }
+          const zid = state.zoneMap[y] ? state.zoneMap[y][x] : -1;
+          const explored = state.floor === 0 || (zid >= 0 && state.exploredZones.has(zid));
+          if (!explored) {
+            mmCtx.fillStyle = '#172033';
+            mmCtx.fillRect(x * s, y * s, s, s);
+            continue;
+          }
+          if (t === TILE_STAIRS) mmCtx.fillStyle = '#facc15';
+          else if (t === TILE_RETURN) mmCtx.fillStyle = '#38bdf8';
+          else mmCtx.fillStyle = '#27272a';
+          mmCtx.fillRect(x * s, y * s, s, s);
+        }
+      }
+
+      for (const dr of state.doors) {
+        if (dr.open) continue;
+        mmCtx.fillStyle = '#f59e0b';
+        for (const t of dr.tiles) {
+          mmCtx.fillRect(t.tx * s, t.ty * s, s, s);
+        }
+      }
+
+      for (const e of state.enemies) {
+        if (!e.isBoss || !DungeonSystem.isTileExplored(e.x, e.y)) continue;
+        mmCtx.fillStyle = '#f43f5e';
+        mmCtx.fillRect(Math.floor(e.x / TILE) * s - 1, Math.floor(e.y / TILE) * s - 1, 5, 5);
+      }
+      for (const ch of state.chests) {
+        if (ch.opened) continue;
+        mmCtx.fillStyle = '#fde047';
+        mmCtx.fillRect(Math.floor(ch.x / TILE) * s - 1, Math.floor(ch.y / TILE) * s - 1, 4, 4);
+      }
+
+      const px = Math.floor(state.player.x / TILE) * s;
+      const py = Math.floor(state.player.y / TILE) * s;
+      mmCtx.fillStyle = '#ffffff';
+      mmCtx.fillRect(px, py, s, s);
+
+      const status = document.getElementById('mmStatus');
+      if (state.floor === 0) status.textContent = 'SAFE ZONE';
+      else if (state.enemies.some(e => e.isBoss)) status.textContent = 'BOSS ARENA';
+      else status.textContent = `${state.floor}F 探索中`;
+    },
+
+    renderInventory() {
+      const hb = document.getElementById('hotbarSlots');
+      hb.innerHTML = '';
+      for (let i = 0; i < 4; i++) {
+        const item = state.hotbar[i];
+        const glow = item ? (item.rarity === 'legend' ? 'legend-glow' : item.rarity === 'unique' ? 'unique-glow' : '') : '';
+        const slot = document.createElement('div');
+        slot.dataset.slotSource = 'hotbar';
+        slot.dataset.slotIndex = String(i);
+        slot.className = `inv-slot relative w-12 h-12 sm:w-14 sm:h-14 rounded-md flex flex-col items-center justify-center cursor-pointer overflow-hidden ${
+          i === state.activeSlot ? 'slot-active' : ''
+        } ${glow}`;
+        slot.innerHTML = `
+          <span class="absolute top-0.5 left-1 text-[9px] text-gray-400">${i + 1}</span>
+          ${item ? `<span class="text-xl leading-none">${item.icon}</span>${item.shortTag ? `<span class="text-[9px] leading-none mt-0.5 font-bold" style="color:${item.tagColor}">${item.shortTag}</span>` : ''}` : ''}
+          <div id="hbCd_${i}" class="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/65" style="height:0%"></div>
+        `;
+        this.bindSlotEvents(slot, 'hotbar', i);
+        hb.appendChild(slot);
+      }
+
+      this.renderGrid('bagGrid', state.bag, 'bag');
+      this.renderGrid('storageGrid', state.storage, 'storage');
+      document.getElementById('storagePanel').classList.toggle('hidden', state.floor !== 0 || state.mode !== 'play');
+      this.updateHud();
+    },
+
+    renderGrid(containerId, list, source) {
+      const grid = document.getElementById(containerId);
+      grid.innerHTML = '';
+      for (let i = 0; i < BAG_SIZE; i++) {
+        const item = list[i];
+        const glow = item ? (item.rarity === 'legend' ? 'legend-glow' : item.rarity === 'unique' ? 'unique-glow' : '') : '';
+        const slot = document.createElement('div');
+        slot.dataset.slotSource = source;
+        slot.dataset.slotIndex = String(i);
+        slot.className = `inv-slot relative w-11 h-11 sm:w-12 sm:h-12 rounded-md flex flex-col items-center justify-center cursor-pointer ${glow}`;
+        if (item) {
+          slot.innerHTML = `
+            <span class="text-lg leading-none">${item.icon}</span>
+            ${item.shortTag ? `<span class="text-[9px] leading-none mt-0.5 font-bold" style="color:${item.tagColor}">${item.shortTag}</span>` : ''}
+          `;
+        }
+        this.bindSlotEvents(slot, source, i);
+        grid.appendChild(slot);
+      }
+    },
+
+    bindSlotEvents(el, source, index) {
+      el.addEventListener('mousedown', e => {
+        if (e.button === 0) {
+          e.stopPropagation();
+          if (source === 'hotbar') {
+            state.activeSlot = index;
+            this.renderInventory();
+          }
+          const list = InventoryDnD.getList(source);
+          if (list[index]) InventoryDnD.startFromSlot(source, index, e.clientX, e.clientY);
+        }
+      });
+
+      el.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        InventoryDnD.tryUseItem(source, index);
+      });
+
+      el.addEventListener('dblclick', e => {
+        e.stopPropagation();
+        InventoryDnD.tryUseItem(source, index);
+      });
+
+      el.addEventListener('mouseenter', e => {
+        const item = InventoryDnD.getList(source)[index];
+        if (item && !dragState.active) {
+          this.showTooltip(
+            item,
+            e.clientX,
+            e.clientY,
+            item.category === 'consumable' ? '右クリックで食べる / 外へドラッグで投擲' : 'ドラッグで移動 / 画面へドラッグで投擲'
+          );
+        }
+      });
+
+      el.addEventListener('mousemove', e => {
+        if (!dragState.active) this.moveTooltip(e.clientX, e.clientY);
+      });
+
+      el.addEventListener('mouseleave', () => this.hideTooltip());
+    },
+
+    showTooltip(item, cx, cy, hint = '') {
+      const tt = document.getElementById('itemTooltip');
+      const label = item.rarity === 'legend' ? '👑 ' : '';
+      document.getElementById('ttName').textContent = `${label}${item.icon} ${item.name}`;
+      document.getElementById('ttName').className = `font-bold mb-0.5 rarity-${item.rarity || 'common'}`;
+      document.getElementById('ttMeta').textContent = item.desc || '';
+      document.getElementById('ttAffix').textContent = item.affixes && item.affixes.length ? `特性: ${item.affixes.join('・')}` : '';
+      document.getElementById('ttHint').textContent = hint;
+      tt.classList.remove('hidden');
+      this.moveTooltip(cx, cy);
+    },
+
+    moveTooltip(cx, cy) {
+      const tt = document.getElementById('itemTooltip');
+      if (tt.classList.contains('hidden')) return;
+      const x = Math.min(window.innerWidth - 245, cx + 14);
+      const y = Math.min(window.innerHeight - 140, cy + 14);
+      tt.style.left = `${Math.max(8, x)}px`;
+      tt.style.top = `${Math.max(8, y)}px`;
+    },
+
+    hideTooltip() {
+      document.getElementById('itemTooltip').classList.add('hidden');
+    },
+
+    openFloorModal(targetFloor) {
+      state.modalOpen = 'floor';
+      state.pendingTransition = { targetFloor };
+      const title = document.getElementById('fmTitle');
+      const desc = document.getElementById('fmDesc');
+      const btn = document.getElementById('fmConfirm');
+      if (targetFloor === 0) {
+        title.textContent = 'ELEVATOR // 0Fへ帰還';
+        desc.textContent = '拠点「0F: WAITING ROOM」へ戻りますか？\n持ち帰った工具は保管ロッカーへ預けられます。';
+        btn.textContent = '拠点へ戻る';
+      } else {
+        const bossNote = targetFloor % 10 === 0
+          ? '\n⚠ 10F大ボス専用アリーナ階層です！準備は万端ですか？'
+          : targetFloor % 5 === 0
+            ? '\n⚠ 5F中ボス専用アリーナ階層です！'
+            : '';
+        title.textContent = `ELEVATOR // ${targetFloor}Fへ昇る`;
+        desc.textContent = `タワー ${targetFloor}F へ挑戦しますか？${bossNote}`;
+        btn.textContent = `${targetFloor}F へ昇る`;
+      }
+      document.getElementById('floorModal').classList.remove('hidden');
+    },
+
+    openShopModal() {
+      state.modalOpen = 'shop';
+      this.renderShopModal();
+      document.getElementById('shopModal').classList.remove('hidden');
+    },
+
+    renderShopModal() {
+      const p = state.player;
+      document.getElementById('shopGold').textContent = `${p.gold} SC`;
+      const list = document.getElementById('shopList');
+      list.innerHTML = '';
+      state.shopItems.forEach(entry => {
+        const row = document.createElement('div');
+        row.className = 'retro-panel rounded px-3 py-2 flex items-center justify-between gap-2';
+        const it = entry.item;
+        row.innerHTML = `
+          <div class="flex items-center gap-2">
+            <span class="text-xl">${it.icon}</span>
+            <div>
+              <div class="text-xs font-bold rarity-${it.rarity}">${it.name}</div>
+              <div class="text-[10px] text-gray-400">${it.affixes && it.affixes.length ? `[${it.affixes.join(' / ')}]` : it.desc}</div>
+            </div>
+          </div>
+          <button class="retro-btn rounded px-3 py-1 text-xs ${entry.sold ? 'opacity-40 cursor-not-allowed' : 'text-amber-300 border-amber-400'}" ${entry.sold ? 'disabled' : ''}>
+            ${entry.sold ? 'SOLD' : `${entry.price} SC`}
+          </button>
+        `;
+        const btn = row.querySelector('button');
+        if (!entry.sold) {
+          btn.addEventListener('click', () => {
+            if (p.gold < entry.price) {
+              this.toast('SCが足りません！', 'text-rose-400');
+              return;
+            }
+            p.gold -= entry.price;
+            entry.sold = true;
+            AudioSystem.pickup();
+            const emptyIdx = state.bag.findIndex(s => !s);
+            if (emptyIdx >= 0) {
+              state.bag[emptyIdx] = it;
+              this.toast(`${it.name} を工具箱へ収納しました`, 'text-lime-300');
+            } else {
+              EntitySystem.spawnDrop(p.x, p.y + 18, 'item', it);
+              this.toast('工具箱が満杯のため足元へ排出しました', 'text-amber-300');
+            }
+            this.renderInventory();
+            this.renderShopModal();
+          });
+        }
+        list.appendChild(row);
+      });
+    },
+
+    openPetModal() {
+      state.modalOpen = 'pet';
+      this.renderPetModal();
+      document.getElementById('petModal').classList.remove('hidden');
+    },
+
+    renderPetModal() {
+      const p = state.player;
+      document.getElementById('petModalGold').textContent = `${p.gold} SC`;
+      const list = document.getElementById('petList');
+      list.innerHTML = '';
+
+      PET_CATALOG.forEach(def => {
+        const owned = state.ownedPets.includes(def.id);
+        const equipped = state.equippedPetId === def.id;
+        const lv = state.petLevels[def.id] || 1;
+        const row = document.createElement('div');
+        row.className = `retro-panel rounded px-3 py-2 flex items-center justify-between gap-2 ${equipped ? 'border-yellow-400' : ''}`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <span class="text-2xl ${owned ? '' : 'grayscale opacity-35'}">${def.icon}</span>
+            <div>
+              <div class="text-xs font-bold ${owned ? `rarity-${def.rarity}` : 'text-gray-500'}">
+                ${owned ? def.name : '？？？ (未解放)'} ${owned ? `<span class="text-yellow-300 ml-1">Lv.${lv}</span>` : ''}
+              </div>
+              <div class="text-[10px] text-gray-400">${owned ? def.desc : 'カプセルガチャで解放できます'}</div>
+            </div>
+          </div>
+          <button class="retro-btn rounded px-3 py-1 text-xs ${!owned ? 'opacity-40 cursor-not-allowed' : equipped ? 'text-yellow-300 border-yellow-400' : 'text-gray-200'}" ${!owned ? 'disabled' : ''}>
+            ${!owned ? '未所持' : equipped ? '同行中' : '編成する'}
+          </button>
+        `;
+        const btn = row.querySelector('button');
+        if (owned && !equipped) {
+          btn.addEventListener('click', () => {
+            state.equippedPetId = def.id;
+            EntitySystem.spawnEquippedPet();
+            AudioSystem.pickup();
+            this.toast(`${def.name} を同行ペットに編成しました`, 'text-fuchsia-300');
+            this.renderPetModal();
+            this.updateHud();
+          });
+        }
+        list.appendChild(row);
+      });
+    },
+
+    rollPetGacha() {
+      const p = state.player;
+      if (p.gold < PET_GACHA_COST) {
+        this.toast(`SCが足りません (必要: ${PET_GACHA_COST} SC)`, 'text-rose-400');
+        return;
+      }
+      p.gold -= PET_GACHA_COST;
+      const totalWeight = PET_CATALOG.reduce((s, d) => s + d.weight, 0);
+      let roll = Math.random() * totalWeight;
+      let picked = PET_CATALOG[0];
+      for (const d of PET_CATALOG) {
+        roll -= d.weight;
+        if (roll <= 0) { picked = d; break; }
+      }
+
+      if (!state.ownedPets.includes(picked.id)) {
+        state.ownedPets.push(picked.id);
+        state.petLevels[picked.id] = 1;
+        state.equippedPetId = picked.id;
+        EntitySystem.spawnEquippedPet();
+        AudioSystem.uniqueDrop();
+        this.toast(`🎉 新ペット解放！ ${picked.icon} ${picked.name}`, 'text-yellow-300 font-bold');
+      } else {
+        state.petLevels[picked.id] = (state.petLevels[picked.id] || 1) + 1;
+        AudioSystem.levelUp();
+        this.toast(`✨ ${picked.icon} ${picked.name} が Lv.${state.petLevels[picked.id]} に強化！`, 'text-fuchsia-300 font-bold');
+      }
+      this.renderPetModal();
+      this.updateHud();
+    },
+
+    openChestGacha(chest) {
+      chest.opened = true;
+      state.modalOpen = 'chest';
+      state.chestSpinning = true;
+
+      const r = Math.random();
+      const legendChance = chest.isMajor ? 0.14 : 0.08;
+      const uniqueChance = chest.isMajor ? 0.56 : 0.44;
+      let reward;
+      if (r < legendChance) {
+        reward = ItemFactory.createLegendary(chest.floor);
+      } else if (r < legendChance + uniqueChance) {
+        reward = ItemFactory.createWeapon(chest.floor, null, 'unique');
+      } else if (r < 0.90) {
+        reward = ItemFactory.createWeapon(chest.floor, null, 'rare');
+      } else {
+        reward = ItemFactory.createFood(chest.floor, Math.random() < 0.5 ? 'ramen' : 'energy');
+      }
+      state.chestReward = reward;
+
+      const modal = document.getElementById('chestModal');
+      const reel = document.getElementById('cmReel');
+      const iconEl = document.getElementById('cmIcon');
+      const badgeEl = document.getElementById('cmBadge');
+      const nameEl = document.getElementById('cmItemName');
+      const metaEl = document.getElementById('cmItemMeta');
+      const claimBtn = document.getElementById('cmClaim');
+
+      document.getElementById('cmTitle').textContent = chest.isMajor ? 'ROYAL CHEST // 大ボス報酬ガチャ' : 'TOOL CHEST // ボス報酬ガチャ';
+      reel.className = 'w-24 h-24 rounded-xl border-4 border-zinc-500 bg-zinc-900 flex flex-col items-center justify-center shadow-inner transition-all';
+      nameEl.textContent = '抽選中...';
+      nameEl.className = 'text-base font-bold text-gray-300 min-h-[24px]';
+      metaEl.textContent = '';
+      claimBtn.classList.add('hidden');
+      modal.classList.remove('hidden');
+
+      const dummyIcons = ['🔧', '🔥', '⚙️', '🔫', '⚡', '☄️', '🌀', '💥', '🥫'];
+      let step = 0;
+      const totalSteps = 18;
+
+      const spinStep = () => {
+        if (state.modalOpen !== 'chest') return;
+        step++;
+        if (step < totalSteps) {
+          iconEl.textContent = dummyIcons[step % dummyIcons.length];
+          badgeEl.textContent = step % 3 === 0 ? 'UNIQUE?' : 'ROLLING';
+          AudioSystem.gachaTick();
+          const delay = 55 + step * 14;
+          setTimeout(spinStep, delay);
+        } else {
+          state.chestSpinning = false;
+          iconEl.textContent = reward.icon;
+          const badgeMap = {
+            legend: { text: 'TRUE UNIQUE!!', cls: 'border-yellow-400 legend-glow' },
+            unique: { text: 'UNIQUE!', cls: 'border-rose-500 unique-glow' },
+            rare:   { text: 'RARE', cls: 'border-sky-400' },
+            common: { text: 'SUPPLY', cls: 'border-zinc-400' },
+          };
+          const b = badgeMap[reward.rarity] || badgeMap.common;
+          reel.className = `w-24 h-24 rounded-xl border-4 bg-zinc-900 flex flex-col items-center justify-center shadow-xl ${b.cls}`;
+          badgeEl.textContent = b.text;
+          badgeEl.className = `text-[10px] mt-1 font-bold rarity-${reward.rarity}`;
+          nameEl.textContent = reward.rarity === 'legend' ? `👑 ${reward.name}` : reward.name;
+          nameEl.className = `text-base font-bold rarity-${reward.rarity} min-h-[24px]`;
+          metaEl.textContent = reward.affixes && reward.affixes.length ? `[${reward.affixes.join(' / ')}]\n${reward.desc}` : reward.desc;
+          claimBtn.classList.remove('hidden');
+
+          if (reward.rarity === 'legend') AudioSystem.legendDrop();
+          else if (reward.rarity === 'unique') AudioSystem.uniqueDrop();
+          else AudioSystem.pickup();
+        }
+      };
+      spinStep();
+    },
+
+    claimChestReward() {
+      const reward = state.chestReward;
+      if (!reward) { this.closeAllModals(); return; }
+      const p = state.player;
+      const emptyIdx = state.bag.findIndex(s => !s);
+      if (emptyIdx >= 0) {
+        state.bag[emptyIdx] = reward;
+        this.toast(`${reward.name} を工具箱へ収納しました！`, `rarity-${reward.rarity} font-bold`);
+      } else {
+        EntitySystem.spawnDrop(p.x, p.y + 18, 'item', reward);
+        this.toast('工具箱が満杯のため足元へドロップしました！', 'text-amber-300');
+      }
+      state.chestReward = null;
+      this.closeAllModals();
+      this.renderInventory();
+    },
+
+    closeAllModals() {
+      state.modalOpen = null;
+      state.pendingTransition = null;
+      state.chestSpinning = false;
+      document.getElementById('floorModal').classList.add('hidden');
+      document.getElementById('shopModal').classList.add('hidden');
+      document.getElementById('petModal').classList.add('hidden');
+      document.getElementById('chestModal').classList.add('hidden');
+    },
+  };
+
+  // =========================================================================
+  // [SECTION 8] InventoryDnD : 床⇔スロット間のシームレスなドラッグ＆投擲
+  // =========================================================================
+  const InventoryDnD = {
+    getList(source) {
+      if (source === 'hotbar') return state.hotbar;
+      if (source === 'bag') return state.bag;
+      if (source === 'storage') return state.storage;
+      return [];
+    },
+
+    startFromSlot(source, index, cx, cy) {
+      const list = this.getList(source);
+      const item = list[index];
+      if (!item) return;
+
+      list[index] = null;
+      dragState.active = true;
+      dragState.source = source;
+      dragState.index = index;
+      dragState.item = item;
+      dragState.originDrop = null;
+      dragState.clientX = cx;
+      dragState.clientY = cy;
+
+      UISystem.hideTooltip();
+      this.showGhost(item, cx, cy);
+      UISystem.renderInventory();
+    },
+
+    startFromGround(dropObj, cx, cy) {
+      const idx = state.drops.indexOf(dropObj);
+      if (idx >= 0) state.drops.splice(idx, 1);
+
+      dragState.active = true;
+      dragState.source = 'ground';
+      dragState.index = -1;
+      dragState.item = dropObj.item;
+      dragState.originDrop = dropObj;
+      dragState.clientX = cx;
+      dragState.clientY = cy;
+
+      UISystem.hideTooltip();
+      this.showGhost(dropObj.item, cx, cy);
+    },
+
+    showGhost(item, cx, cy) {
+      const ghost = document.getElementById('dragGhost');
+      document.getElementById('dgIcon').textContent = item.icon;
+      document.getElementById('dgSub').textContent = item.shortTag || '';
+      ghost.style.left = `${cx}px`;
+      ghost.style.top = `${cy}px`;
+      ghost.classList.remove('hidden');
+    },
+
+    onMove(cx, cy) {
+      if (!dragState.active) return;
+      dragState.clientX = cx;
+      dragState.clientY = cy;
+
+      const ghost = document.getElementById('dragGhost');
+      ghost.style.left = `${cx}px`;
+      ghost.style.top = `${cy}px`;
+
+      document.querySelectorAll('.slot-drop-target').forEach(el => el.classList.remove('slot-drop-target'));
+      const el = document.elementFromPoint(cx, cy);
+      const slotEl = el ? el.closest('[data-slot-source]') : null;
+      if (slotEl) {
+        slotEl.classList.add('slot-drop-target');
+        dragState.overCanvas = false;
+      } else {
+        dragState.overCanvas = el === canvas;
+      }
+    },
+
+    onRelease(cx, cy) {
+      if (!dragState.active) return;
+      document.querySelectorAll('.slot-drop-target').forEach(el => el.classList.remove('slot-drop-target'));
+      document.getElementById('dragGhost').classList.add('hidden');
+
+      const el = document.elementFromPoint(cx, cy);
+      const slotEl = el ? el.closest('[data-slot-source]') : null;
+      const item = dragState.item;
+
+      if (slotEl) {
+        const tSource = slotEl.dataset.slotSource;
+        const tIndex = Number(slotEl.dataset.slotIndex);
+        const tList = this.getList(tSource);
+        const swapped = tList[tIndex];
+        tList[tIndex] = item;
+
+        if (swapped) {
+          if (dragState.source === 'ground') EntitySystem.spawnDrop(state.player.x, state.player.y + 10, 'item', swapped);
+          else this.getList(dragState.source)[dragState.index] = swapped;
+        }
+        AudioSystem.pickup();
+      } else if (el === canvas) {
+        const rect = canvas.getBoundingClientRect();
+        const world = screenToWorld(cx - rect.left, cy - rect.top);
+        CombatSystem.throwItem(item, world.x, world.y);
+      } else {
+        this.restoreOrigin();
+      }
+
+      dragState.active = false;
+      dragState.item = null;
+      dragState.originDrop = null;
+      dragState.overCanvas = false;
+      UISystem.renderInventory();
+    },
+
+    restoreOrigin() {
+      if (!dragState.item) return;
+      if (dragState.source === 'ground') {
+        EntitySystem.spawnDrop(state.player.x, state.player.y, 'item', dragState.item);
+      } else {
+        const list = this.getList(dragState.source);
+        if (list[dragState.index] === null) list[dragState.index] = dragState.item;
+        else EntitySystem.spawnDrop(state.player.x, state.player.y, 'item', dragState.item);
+      }
+    },
+
+    cancel() {
+      if (!dragState.active) return;
+      this.restoreOrigin();
+      document.getElementById('dragGhost').classList.add('hidden');
+      document.querySelectorAll('.slot-drop-target').forEach(el => el.classList.remove('slot-drop-target'));
+      dragState.active = false;
+      dragState.item = null;
+      dragState.overCanvas = false;
+      UISystem.renderInventory();
+    },
+
+    tryUseItem(source, index) {
+      const list = this.getList(source);
+      const item = list[index];
+      if (!item || item.category !== 'consumable') return;
+      const p = state.player;
+
+      if (item.type === 'canned') {
+        if (p.hp >= p.maxHp) {
+          UISystem.toast('HPはすでに満タンです', 'text-gray-300');
+          return;
+        }
+        p.hp = Math.min(p.maxHp, p.hp + item.heal);
+        EntitySystem.addText(p.x, p.y - 20, `+${item.heal} HP`, '#34d399', 14);
+      } else if (item.type === 'energy') {
+        p.hp = Math.min(p.maxHp, p.hp + item.heal);
+        p.mp = p.maxMp;
+        p.speedBuff = 8.0;
+        EntitySystem.addText(p.x, p.y - 22, '⚡SPEED & ST UP!', '#38bdf8', 14);
+      } else if (item.type === 'ramen') {
+        p.hp = Math.min(p.maxHp, p.hp + item.heal);
+        p.atkBuff = 8.0;
+        EntitySystem.addText(p.x, p.y - 22, '🔥ATK +35%!', '#fb923c', 14);
+      }
+
+      list[index] = null;
+      AudioSystem.pickup();
+      UISystem.hideTooltip();
+      UISystem.renderInventory();
+    },
+  };
+
+  // =========================================================================
+  // [SECTION 9] RenderSystem : インダストリアル・ピクセルアート描画
+  // =========================================================================
+  const RenderSystem = {
+    drawPlayer(p) {
+      const moving = keys['KeyW'] || keys['KeyS'] || keys['KeyA'] || keys['KeyD'] || keys['ArrowUp'] || keys['ArrowDown'] || keys['ArrowLeft'] || keys['ArrowRight'];
+      const bob = moving ? Math.sin(state.time * 18) * 2 : 0;
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(0, 10, 10, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (p.speedBuff > 0) {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (p.invuln > 0 && Math.floor(state.time * 24) % 2 === 0) ctx.globalAlpha = 0.45;
+      ctx.translate(0, bob);
+
+      ctx.fillStyle = '#27272a';
+      ctx.fillRect(-7, -2, 14, 11);
+      ctx.fillStyle = p.atkBuff > 0 ? '#fb923c' : '#facc15';
+      ctx.fillRect(-6, -1, 12, 8);
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(-2, -1, 4, 8);
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(-5, -10, 10, 8);
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(-7, -14, 14, 5);
+      ctx.fillRect(-8, -10, 16, 2);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(-4, -8, 3, 2);
+      ctx.fillRect(1, -8, 3, 2);
+
+      const aw = state.hotbar[state.activeSlot];
+      if (aw && aw.category === 'weapon') {
+        ctx.save();
+        ctx.rotate(p.facing);
+        ctx.fillStyle = aw.color;
+        ctx.fillRect(7, -2, 10, 4);
+        ctx.restore();
+      }
+      ctx.restore();
+    },
+
+    drawPet(pet) {
+      const bob = Math.sin(state.time * 10) * (pet.role === 'ranged' ? 3.5 : 1.5);
+      ctx.save();
+      ctx.translate(pet.x, pet.y);
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath();
+      ctx.ellipse(0, 9, 8, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (pet.spinFx > 0) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 44, state.time * 22, state.time * 22 + Math.PI * 1.4);
+        ctx.stroke();
+      }
+
+      ctx.translate(0, bob);
+      if (pet.id === 'hound') {
+        ctx.fillStyle = '#71717a';
+        ctx.fillRect(-7, -4, 14, 9);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(-6, -8, 4, 4);
+        ctx.fillRect(2, -8, 4, 4);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(-3, -2, 6, 2);
+      } else if (pet.id === 'drone') {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(0, -4, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(-9, -6, 18, 3);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(-2, -5, 4, 3);
+      } else if (pet.id === 'vacbot') {
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#064e3b';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillRect(-7, -5, 14, 10);
+        ctx.fillStyle = '#e4e4e7';
+        ctx.fillRect(-7, -9, 3, 4);
+        ctx.fillRect(4, -9, 3, 4);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(-4, -2, 3, 2);
+        ctx.fillRect(1, -2, 3, 2);
+      }
+      ctx.restore();
+    },
+
+    drawEnemy(e) {
+      const bob = e.stunTimer > 0 ? Math.sin(state.time * 40) * 1.5 : Math.sin(state.time * 9 + e.id) * 1.5;
+      ctx.save();
+      ctx.translate(e.x, e.y);
+
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(0, e.r + 1, e.r, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.translate(0, bob);
+      const bodyCol = e.hitFlash > 0 ? '#ffffff' : e.color;
+
+      if (e.isBoss) {
+        const s = e.isMajor ? 18 : 14;
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(-s - 2, -s - 2, (s + 2) * 2, (s + 2) * 2);
+        ctx.fillStyle = bodyCol;
+        ctx.fillRect(-s, -s, s * 2, s * 2);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(-s + 2, -s - 6, 6, 6);
+        ctx.fillRect(s - 8, -s - 6, 6, 6);
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(-s + 3, -5, (s - 3) * 2, 7);
+        ctx.fillStyle = e.isMajor ? '#38bdf8' : '#ef4444';
+        ctx.fillRect(-6, -3, 4, 3);
+        ctx.fillRect(2, -3, 4, 3);
+      } else if (e.kind === 'heavy') {
+        ctx.fillStyle = '#27272a';
+        ctx.fillRect(-11, -12, 22, 22);
+        ctx.fillStyle = bodyCol;
+        ctx.fillRect(-9, -10, 18, 16);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(-10, -15, 4, 5);
+        ctx.fillRect(6, -15, 4, 5);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(-5, -5, 10, 3);
+      } else if (e.kind === 'welder') {
+        ctx.fillStyle = bodyCol;
+        ctx.fillRect(-7, -8, 14, 16);
+        ctx.fillStyle = '#3f3f46';
+        ctx.fillRect(-6, -11, 12, 8);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(-4, -8, 8, 3);
+      } else {
+        ctx.fillStyle = bodyCol;
+        ctx.fillRect(-7, -7, 14, 14);
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(-5, -10, 10, 7);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(-3, -7, 2, 2);
+        ctx.fillRect(1, -7, 2, 2);
+      }
+
+      if (e.stunTimer > 0) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r + 4, state.time * 12, state.time * 12 + Math.PI * 1.2);
+        ctx.stroke();
+      }
+
+      if (!e.isBoss && e.hp < e.maxHp) {
+        const w = 22;
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(-w / 2, -e.r - 10, w, 4);
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillRect(-w / 2, -e.r - 10, w * clamp(e.hp / e.maxHp, 0, 1), 4);
+      }
+      ctx.restore();
+    },
+
+    drawProjectile(pr) {
+      ctx.save();
+      ctx.translate(pr.x, pr.y);
+      if (pr.kind === 'thrown') {
+        ctx.rotate(pr.rot);
+        ctx.font = '18px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(pr.item.icon, 0, 0);
+      } else if (pr.kind === 'saw') {
+        ctx.rotate(pr.rot);
+        ctx.fillStyle = pr.color || '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI) / 3;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * 5, Math.sin(a) * 5);
+          ctx.lineTo(Math.cos(a) * 11, Math.sin(a) * 11);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#18181b';
+        ctx.beginPath();
+        ctx.arc(0, 0, 3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pr.kind === 'burner') {
+        ctx.fillStyle = '#ea580c';
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pr.kind === 'wrench') {
+        ctx.rotate(Math.atan2(pr.vy, pr.vx));
+        ctx.strokeStyle = pr.color || '#facc15';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 9, -0.9, 0.9);
+        ctx.stroke();
+      } else if (pr.kind === 'nailgun') {
+        ctx.rotate(Math.atan2(pr.vy, pr.vx));
+        ctx.fillStyle = pr.color || '#e4e4e7';
+        ctx.fillRect(-7, -1.5, 14, 3);
+      } else {
+        ctx.fillStyle = pr.color || '#fb923c';
+        ctx.beginPath();
+        ctx.arc(0, 0, pr.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    },
+
+    drawChest(ch) {
+      ctx.save();
+      ctx.translate(ch.x, ch.y);
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(-13, 8, 26, 5);
+      ctx.fillStyle = ch.opened ? '#3f3f46' : ch.isMajor ? '#dc2626' : '#ca8a04';
+      ctx.fillRect(-12, -10, 24, 18);
+      ctx.strokeStyle = ch.opened ? '#71717a' : '#fde047';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-12, -10, 24, 18);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(-3, -3, 6, 5);
+      if (!ch.opened) {
+        ctx.font = 'bold 10px DotGothic16, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fde047';
+        ctx.fillText('CHEST [E/クリック]', 0, -15);
+      }
+      ctx.restore();
+    },
+
+    drawHubFacility(f) {
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      if (f.type === 'campfire') {
+        const flicker = 0.85 + Math.sin(state.time * 14) * 0.15;
+        const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 56 * flicker);
+        grad.addColorStop(0, 'rgba(251, 146, 60, 0.45)');
+        grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, 56 * flicker, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(-10, 2, 20, 5);
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.arc(0, -2, 8 * flicker, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(0, -3, 4 * flicker, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (f.type === 'vending') {
+        ctx.fillStyle = '#27272a';
+        ctx.fillRect(-14, -18, 28, 32);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-14, -18, 28, 32);
+        ctx.fillStyle = '#0ea5e9';
+        ctx.fillRect(-10, -13, 20, 14);
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(-8, 5, 16, 6);
+      } else if (f.type === 'locker') {
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-14, -15, 28, 28);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-14, -15, 28, 28);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(-2, -13, 2, 24);
+      } else if (f.type === 'petStation') {
+        ctx.fillStyle = '#3f3f46';
+        ctx.fillRect(-14, -16, 28, 30);
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-14, -16, 28, 30);
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(0, -4, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f43f5e';
+        ctx.beginPath();
+        ctx.arc(0, -4, 7, Math.PI, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.font = '10px DotGothic16, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e4e4e7';
+      ctx.fillText(f.label, 0, 26);
+      ctx.restore();
+    },
+  };
+
+  // =========================================================================
+  // [SECTION 10] ゲーム開始・階層移動・更新ループ・描画ループ
+  // =========================================================================
+  function startGame() {
+    AudioSystem.init();
+    state.mode = 'play';
+    state.floor = 0;
+    state.maxFloor = 0;
+    state.kills = 0;
+    state.totalGold = 0;
+    state.stairsCd = 0.8;
+    state.activeSlot = 0;
+
+    state.hotbar = [
+      ItemFactory.createWeapon(1, 'wrench', 'common'),
+      ItemFactory.createWeapon(1, 'nailgun', 'common'),
+      null,
+      null,
+    ];
+    state.bag = Array(BAG_SIZE).fill(null);
+    state.bag[0] = ItemFactory.createFood(1, 'canned');
+    state.bag[1] = ItemFactory.createFood(1, 'energy');
+    state.bag[2] = ItemFactory.createFood(1, 'ramen');
+
+    const pos = DungeonSystem.generateHub();
+    state.player = EntitySystem.createPlayer(pos.x, pos.y);
+    EntitySystem.spawnEquippedPet();
+    state.camera.x = state.player.x - canvas.width / (2 * ZOOM);
+    state.camera.y = state.player.y - canvas.height / (2 * ZOOM);
+
+    document.getElementById('titleScreen').classList.add('hidden');
+    document.getElementById('gameOverScreen').classList.add('hidden');
+    document.getElementById('hudTop').classList.remove('hidden');
+    document.getElementById('hudBottom').classList.remove('hidden');
+    document.getElementById('bagPanel').classList.remove('hidden');
+
+    UISystem.closeAllModals();
+    UISystem.renderInventory();
+    UISystem.toast('0F: WAITING ROOM へようこそ！ 上のリフトから1Fへ挑め', 'text-yellow-300');
+  }
+
+  function enterFloor(targetFloor) {
+    state.floor = targetFloor;
+    state.maxFloor = Math.max(state.maxFloor, targetFloor);
+    state.stairsCd = 1.2;
+    const pos = targetFloor === 0 ? DungeonSystem.generateHub() : DungeonSystem.generate(targetFloor);
+    state.player.x = pos.x;
+    state.player.y = pos.y;
+    DungeonSystem.revealCurrentZone();
+
+    if (state.pet) {
+      state.pet.x = pos.x + 22;
+      state.pet.y = pos.y + 12;
+      state.pet.path = [];
+      state.pet.pathCd = 0;
+    }
+    state.camera.x = state.player.x - canvas.width / (2 * ZOOM);
+    state.camera.y = state.player.y - canvas.height / (2 * ZOOM);
+    UISystem.renderInventory();
+
+    if (targetFloor === 0) {
+      UISystem.toast('0F: WAITING ROOM へ帰還しました', 'text-yellow-300 font-bold');
+    } else if (targetFloor % 10 === 0) {
+      UISystem.toast(`⚠ ${targetFloor}F: 大ボス専用アリーナ！ 鉄扉をブチ破って挑め！`, 'text-rose-400 font-bold');
+    } else if (targetFloor % 5 === 0) {
+      UISystem.toast(`⚠ ${targetFloor}F: 中ボス専用アリーナ！ 準備を整えて突入せよ！`, 'text-amber-300 font-bold');
+    } else {
+      UISystem.toast(`TOWER ${targetFloor}F へ到達！`, 'text-yellow-300 font-bold');
+    }
+  }
+
+  function update(dt) {
+    if (state.mode !== 'play' || state.modalOpen) return;
+    state.time += dt;
+    state.shake = Math.max(0, state.shake - dt * 28);
+    state.stairsCd = Math.max(0, state.stairsCd - dt);
+
+    const p = state.player;
+    p.autoAtkCd = Math.max(0, p.autoAtkCd - dt);
+    p.invuln = Math.max(0, p.invuln - dt);
+    p.speedBuff = Math.max(0, p.speedBuff - dt);
+    p.atkBuff = Math.max(0, p.atkBuff - dt);
+
+    const mpRegen = p.speedBuff > 0 ? 46 : 25;
+    p.mp = Math.min(p.maxMp, p.mp + mpRegen * dt);
+
+    for (const w of state.hotbar) {
+      if (w && w.category === 'weapon' && w.cdLeft > 0) w.cdLeft = Math.max(0, w.cdLeft - dt);
+    }
+
+    let mx = 0;
+    let my = 0;
+    if (keys['KeyW'] || keys['ArrowUp']) my -= 1;
+    if (keys['KeyS'] || keys['ArrowDown']) my += 1;
+    if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+    if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+    if (mx !== 0 || my !== 0) {
+      const len = Math.hypot(mx, my);
+      const curSpeed = p.speedBuff > 0 ? p.speed * 1.32 : p.speed;
+      DungeonSystem.moveWithCollision(p, (mx / len) * curSpeed * dt, (my / len) * curSpeed * dt, true);
+      if (state.floor > 0) DungeonSystem.revealCurrentZone();
+    }
+
+    if (state.floor === 0) {
+      for (const f of state.hubFacilities) {
+        if (f.type === 'campfire') {
+          f.healCd = Math.max(0, (f.healCd || 0) - dt);
+          if (dist(p.x, p.y, f.x, f.y) < 64 && f.healCd <= 0 && (p.hp < p.maxHp || p.mp < p.maxMp)) {
+            p.hp = p.maxHp;
+            p.mp = p.maxMp;
+            f.healCd = 1.5;
+            AudioSystem.pickup();
+            EntitySystem.addText(p.x, p.y - 20, 'FULL RECOVER!', '#34d399', 13);
+          }
+        }
+      }
+    }
+
+    CombatSystem.tryAutoAttack();
+    if (mouse.down && !dragState.active) CombatSystem.castWeaponSkill(true);
+    for (let i = state.burstQueue.length - 1; i >= 0; i--) {
+      const bq = state.burstQueue[i];
+      bq.delay -= dt;
+      if (bq.delay <= 0) {
+        CombatSystem.fireWeaponVolley(bq.weapon, bq.ang);
+        state.burstQueue.splice(i, 1);
+      }
+    }
+
+    if (state.stairsCd <= 0) {
+      const tx = Math.floor(p.x / TILE);
+      const ty = Math.floor(p.y / TILE);
+      const tile = state.map[ty] && state.map[ty][tx];
+      if (tile === TILE_STAIRS) {
+        if (state.enemies.some(e => e.isBoss)) {
+          UISystem.toast('ボスを倒すまでリフトはロックされています！', 'text-rose-400');
+          state.stairsCd = 1.2;
+        } else {
+          UISystem.openFloorModal(state.floor + 1);
+        }
+      } else if (tile === TILE_RETURN) {
+        UISystem.openFloorModal(0);
+      }
+    }
+
+    // 同行ペットAI更新
+    if (state.pet) {
+      const pet = state.pet;
+      const def = getPetDef(pet.id);
+      const petLv = state.petLevels[pet.id] || 1;
+      const power = Math.round((def.atk + p.level * 2) * (1 + (petLv - 1) * 0.25));
+      pet.atkCd = Math.max(0, pet.atkCd - dt);
+      pet.healCd = Math.max(0, pet.healCd - dt);
+      pet.spinFx = Math.max(0, pet.spinFx - dt);
+
+      if (pet.role === 'support') {
+        for (const d of state.drops) {
+          if (d.kind === 'coin' && dist(pet.x, pet.y, d.x, d.y) < 175) {
+            const ang = Math.atan2(p.y - d.y, p.x - d.x);
+            d.x += Math.cos(ang) * 260 * dt;
+            d.y += Math.sin(ang) * 260 * dt;
+          }
+        }
+        if (p.hp < p.maxHp * 0.85 && pet.healCd <= 0) {
+          const heal = 10 + petLv * 4 + p.level * 2;
+          p.hp = Math.min(p.maxHp, p.hp + heal);
+          pet.healCd = def.cd;
+          EntitySystem.addText(p.x, p.y - 18, `+${heal} HP`, '#34d399', 11);
+        }
+      }
+
+      if (dist(p.x, p.y, pet.x, pet.y) > 420) {
+        pet.x = p.x + rand(-18, 18);
+        pet.y = p.y + rand(-18, 18);
+        pet.path = [];
+        EntitySystem.spawnDebris(pet.x, pet.y, 5, ['#38bdf8', '#facc15'], false);
+      }
+
+      let nearest = null;
+      let nd = pet.role === 'ranged' ? 240 : 210;
+      for (const e of state.enemies) {
+        if (!DungeonSystem.isTileExplored(e.x, e.y)) continue;
+        const d = dist(pet.x, pet.y, e.x, e.y);
+        if (d < nd && (pet.role !== 'ranged' || DungeonSystem.hasLineOfSight(pet.x, pet.y, e.x, e.y, 3))) {
+          nd = d;
+          nearest = e;
+        }
+      }
+
+      if (nearest && dist(p.x, p.y, pet.x, pet.y) < 260) {
+        const ang = Math.atan2(nearest.y - pet.y, nearest.x - pet.x);
+        if (pet.role === 'ranged') {
+          const dp = dist(pet.x, pet.y, p.x, p.y);
+          if (dp > 56) {
+            const pa = Math.atan2(p.y - pet.y, p.x - pet.x);
+            pet.x += Math.cos(pa) * pet.speed * dt;
+            pet.y += Math.sin(pa) * pet.speed * dt;
+          }
+          if (pet.atkCd <= 0) {
+            pet.atkCd = def.cd;
+            state.projectiles.push({
+              from: 'player',
+              kind: 'nailgun',
+              x: pet.x,
+              y: pet.y,
+              vx: Math.cos(ang) * 380,
+              vy: Math.sin(ang) * 380,
+              atk: power,
+              color: '#38bdf8',
+              r: 5,
+              pierce: 0,
+              life: 0.75,
+              maxLife: 0.75,
+              hitIds: new Set(),
+              rot: 0,
+            });
+          }
+        } else if (pet.role === 'spin') {
+          if (nd > 26) DungeonSystem.moveSmart(pet, nearest.x, nearest.y, pet.speed, dt);
+          else if (pet.atkCd <= 0) {
+            pet.atkCd = def.cd;
+            pet.spinFx = 0.25;
+            AudioSystem.autoSlash();
+            for (const e of [...state.enemies]) {
+              if (dist(pet.x, pet.y, e.x, e.y) < 48 + e.r) {
+                CombatSystem.damageEnemy(e, power, Math.atan2(e.y - pet.y, e.x - pet.x), 95);
+              }
+            }
+          }
+        } else {
+          if (nd > 22) DungeonSystem.moveSmart(pet, nearest.x, nearest.y, pet.speed, dt);
+          else if (pet.atkCd <= 0) {
+            pet.atkCd = pet.role === 'support' ? 0.9 : def.cd;
+            CombatSystem.damageEnemy(nearest, power, ang, 70);
+          }
+        }
+      } else {
+        const dp = dist(pet.x, pet.y, p.x, p.y);
+        if (dp > 40) {
+          if (pet.role === 'ranged') {
+            const ang = Math.atan2(p.y - pet.y, p.x - pet.x);
+            pet.x += Math.cos(ang) * pet.speed * dt;
+            pet.y += Math.sin(ang) * pet.speed * dt;
+          } else {
+            DungeonSystem.moveSmart(pet, p.x, p.y, pet.speed, dt);
+          }
+        }
+      }
+    }
+
+    // 敵・ボスAI更新
+    for (const e of state.enemies) {
+      e.hitFlash = Math.max(0, e.hitFlash - dt);
+      e.stunTimer = Math.max(0, (e.stunTimer || 0) - dt);
+      e.vx *= Math.pow(0.05, dt);
+      e.vy *= Math.pow(0.05, dt);
+      if (Math.hypot(e.vx, e.vy) > 4) DungeonSystem.moveWithCollision(e, e.vx * dt, e.vy * dt);
+
+      if (e.stunTimer > 0) continue;
+      if (!DungeonSystem.isTileExplored(e.x, e.y)) continue;
+
+      const d = dist(e.x, e.y, p.x, p.y);
+      if (d < (e.isBoss ? 480 : 300)) {
+        const ang = Math.atan2(p.y - e.y, p.x - e.x);
+
+        if (e.isBoss) {
+          DungeonSystem.moveWithCollision(e, Math.cos(ang) * e.speed * dt, Math.sin(ang) * e.speed * dt);
+          e.shootCd -= dt;
+          e.dashCd -= dt;
+          if (e.dashCd <= 0) {
+            e.dashCd = e.isMajor ? 2.6 : 3.2;
+            e.vx += Math.cos(ang) * 340;
+            e.vy += Math.sin(ang) * 340;
+            AudioSystem.throwWhoosh();
+          }
+          if (e.shootCd <= 0) {
+            e.shootCd = e.isMajor ? 1.5 : 1.9;
+            const shots = e.isMajor ? 5 : 3;
+            for (let s = 0; s < shots; s++) {
+              const off = (s - (shots - 1) / 2) * 0.24;
+              state.projectiles.push({
+                from: 'enemy',
+                kind: 'enemyShot',
+                x: e.x,
+                y: e.y,
+                vx: Math.cos(ang + off) * 235,
+                vy: Math.sin(ang + off) * 235,
+                atk: e.atk,
+                color: e.isMajor ? '#f43f5e' : '#facc15',
+                r: 6,
+                pierce: 0,
+                life: 1.8,
+                maxLife: 1.8,
+                hitIds: new Set(),
+                rot: 0,
+              });
+            }
+          }
+        } else if (e.kind === 'welder') {
+          if (d > 140) DungeonSystem.moveWithCollision(e, Math.cos(ang) * e.speed * dt, Math.sin(ang) * e.speed * dt);
+          e.shootCd -= dt;
+          if (e.shootCd <= 0 && DungeonSystem.hasLineOfSight(e.x, e.y, p.x, p.y, 4)) {
+            e.shootCd = rand(1.4, 2.2);
+            state.projectiles.push({
+              from: 'enemy',
+              kind: 'enemyShot',
+              x: e.x,
+              y: e.y,
+              vx: Math.cos(ang) * 210,
+              vy: Math.sin(ang) * 210,
+              atk: e.atk,
+              color: '#fb923c',
+              r: 5,
+              pierce: 0,
+              life: 1.5,
+              maxLife: 1.5,
+              hitIds: new Set(),
+              rot: 0,
+            });
+          }
+        } else {
+          DungeonSystem.moveWithCollision(e, Math.cos(ang) * e.speed * dt, Math.sin(ang) * e.speed * dt);
+        }
+      }
+
+      if (d < e.r + p.r) CombatSystem.damagePlayer(e.atk);
+    }
+
+    // 弾丸・投擲アイテム更新
+    for (let i = state.projectiles.length - 1; i >= 0; i--) {
+      const pr = state.projectiles[i];
+      pr.life -= dt;
+      pr.rot += dt * 18;
+
+      if (pr.boomerang && pr.life < pr.maxLife * 0.45) {
+        const ang = Math.atan2(p.y - pr.y, p.x - pr.x);
+        pr.vx = Math.cos(ang) * 360;
+        pr.vy = Math.sin(ang) * 360;
+      }
+
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+
+      let remove = pr.life <= 0;
+      if (DungeonSystem.isSolid(pr.x, pr.y)) {
+        const hitDoor = DungeonSystem.getClosedDoorAtTile(Math.floor(pr.x / TILE), Math.floor(pr.y / TILE));
+        if (hitDoor) {
+          AudioSystem.doorClank();
+          EntitySystem.spawnDebris(pr.x, pr.y, 4, ['#facc15', '#ffffff'], false);
+        }
+        if (pr.explosive) CombatSystem.explode(pr.x, pr.y, 58, pr.atk, pr.from === 'player');
+        if (pr.kind === 'thrown') {
+          pr.x -= pr.vx * dt * 2;
+          pr.y -= pr.vy * dt * 2;
+          CombatSystem.resolveThrownImpact(pr, null);
+        }
+        remove = true;
+      }
+
+      if (!remove && pr.from === 'player') {
+        for (const e of [...state.enemies]) {
+          if (pr.hitIds.has(e.id)) continue;
+          if (dist(pr.x, pr.y, e.x, e.y) < pr.r + e.r) {
+            pr.hitIds.add(e.id);
+            if (pr.explosive) {
+              CombatSystem.explode(pr.x, pr.y, 64, pr.atk, true);
+              remove = true;
+              break;
+            }
+            if (pr.kind === 'thrown') {
+              CombatSystem.resolveThrownImpact(pr, e);
+              remove = true;
+              break;
+            }
+            CombatSystem.damageEnemy(e, pr.atk, Math.atan2(pr.vy, pr.vx), 80);
+            if (pr.pierce > 0) pr.pierce -= 1;
+            else { remove = true; break; }
+          }
+        }
+        if (!remove) {
+          for (const prop of [...state.props]) {
+            if (dist(pr.x, pr.y, prop.x, prop.y) < pr.r + 12) {
+              CombatSystem.damageProp(prop, pr.atk);
+              if (pr.kind === 'thrown') {
+                CombatSystem.resolveThrownImpact(pr, null);
+                remove = true;
+              } else if (pr.explosive) {
+                CombatSystem.explode(pr.x, pr.y, 64, pr.atk, true);
+                remove = true;
+              }
+              break;
+            }
+          }
+        }
+      } else if (!remove && pr.from === 'enemy') {
+        if (dist(pr.x, pr.y, p.x, p.y) < pr.r + p.r) {
+          CombatSystem.damagePlayer(pr.atk);
+          remove = true;
+        }
+      }
+
+      if (remove) {
+        if (pr.kind === 'thrown' && pr.life <= 0) CombatSystem.resolveThrownImpact(pr, null);
+        state.projectiles.splice(i, 1);
+      }
+    }
+
+    // ドロップ品の物理バウンド＆SCコイン吸引
+    for (let i = state.drops.length - 1; i >= 0; i--) {
+      const d = state.drops[i];
+      d.bob += dt * 4.5;
+      if (d.z > 0 || d.vz > 0) {
+        d.vz -= 360 * dt;
+        d.z += d.vz * dt;
+        if (d.z <= 0) {
+          d.z = 0;
+          d.vz = Math.abs(d.vz) > 45 ? -d.vz * 0.42 : 0;
+          d.vx *= 0.6;
+          d.vy *= 0.6;
+        }
+      } else {
+        d.vx *= Math.pow(0.02, dt);
+        d.vy *= Math.pow(0.02, dt);
+      }
+
+      if (!DungeonSystem.isSolid(d.x + d.vx * dt, d.y)) d.x += d.vx * dt;
+      if (!DungeonSystem.isSolid(d.x, d.y + d.vy * dt)) d.y += d.vy * dt;
+
+      if (d.kind === 'coin') {
+        const dp = dist(d.x, d.y, p.x, p.y);
+        const dm = dist(d.x, d.y, mouse.worldX, mouse.worldY);
+        if (dp < 85 || dm < 75) {
+          const ang = Math.atan2(p.y - d.y, p.x - d.x);
+          d.x += Math.cos(ang) * 320 * dt;
+          d.y += Math.sin(ang) * 320 * dt;
+        }
+        if (dp < 18) {
+          const val = d.item ? d.item.value : 5;
+          p.gold += val;
+          state.totalGold += val;
+          AudioSystem.coin();
+          EntitySystem.addText(p.x, p.y - 16, `+${val} SC`, '#fcd34d', 11);
+          state.drops.splice(i, 1);
+        }
+      }
+    }
+
+    // 破片パーティクル更新
+    for (let i = state.debris.length - 1; i >= 0; i--) {
+      const db = state.debris[i];
+      db.life -= dt;
+      db.vx *= Math.pow(0.06, dt);
+      db.vy *= Math.pow(0.06, dt);
+      db.x += db.vx * dt;
+      db.y += db.vy * dt;
+      if (db.life <= 0) {
+        if (db.stain && !DungeonSystem.isSolid(db.x, db.y, true)) {
+          DecalLayer.stampRect(db.x, db.y, db.size, db.color, 0.68);
+        }
+        state.debris.splice(i, 1);
+      }
+    }
+
+    for (let i = state.slashes.length - 1; i >= 0; i--) {
+      state.slashes[i].life -= dt;
+      if (state.slashes[i].life <= 0) state.slashes.splice(i, 1);
+    }
+    for (let i = state.shockZones.length - 1; i >= 0; i--) {
+      state.shockZones[i].life -= dt;
+      if (state.shockZones[i].life <= 0) state.shockZones.splice(i, 1);
+    }
+    for (let i = state.texts.length - 1; i >= 0; i--) {
+      state.texts[i].life -= dt;
+      state.texts[i].y -= 26 * dt;
+      if (state.texts[i].life <= 0) state.texts.splice(i, 1);
+    }
+
+    const targetCamX = p.x - canvas.width / (2 * ZOOM);
+    const targetCamY = p.y - canvas.height / (2 * ZOOM);
+    state.camera.x += (targetCamX - state.camera.x) * Math.min(1, dt * 11);
+    state.camera.y += (targetCamY - state.camera.y) * Math.min(1, dt * 11);
+    const mw = screenToWorld(mouse.x, mouse.y);
+    mouse.worldX = mw.x;
+    mouse.worldY = mw.y;
+
+    UISystem.updateHud();
+  }
+
+  function draw() {
+    ctx.fillStyle = '#060608';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!state.player) return;
+
+    const shakeX = state.shake > 0 ? rand(-state.shake, state.shake) : 0;
+    const shakeY = state.shake > 0 ? rand(-state.shake, state.shake) : 0;
+
+    ctx.save();
+    ctx.scale(ZOOM, ZOOM);
+    ctx.translate(-Math.floor(state.camera.x + shakeX), -Math.floor(state.camera.y + shakeY));
+
+    const viewW = canvas.width / ZOOM;
+    const viewH = canvas.height / ZOOM;
+    const minX = Math.max(0, Math.floor(state.camera.x / TILE) - 1);
+    const maxX = Math.min(MAP_W - 1, Math.ceil((state.camera.x + viewW) / TILE) + 1);
+    const minY = Math.max(0, Math.floor(state.camera.y / TILE) - 1);
+    const maxY = Math.min(MAP_H - 1, Math.ceil((state.camera.y + viewH) / TILE) + 1);
+
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const t = state.map[y][x];
+        if (t === TILE_VOID) continue;
+        const wx = x * TILE;
+        const wy = y * TILE;
+
+        if (t === TILE_WALL) {
+          let nearExplored = state.floor === 0;
+          if (!nearExplored) {
+            for (let dy = -1; dy <= 1 && !nearExplored; dy++) {
+              for (let dx = -1; dx <= 1 && !nearExplored; dx++) {
+                const ny = y + dy;
+                const nx = x + dx;
+                if (ny >= 0 && ny < MAP_H && nx >= 0 && nx < MAP_W) {
+                  const nz = state.zoneMap[ny][nx];
+                  if (nz >= 0 && state.exploredZones.has(nz)) nearExplored = true;
+                }
+              }
+            }
+          }
+
+          if (nearExplored) {
+            ctx.fillStyle = '#3f3f46';
+            ctx.fillRect(wx, wy, TILE, TILE);
+            ctx.fillStyle = '#27272a';
+            ctx.fillRect(wx, wy + TILE - 8, TILE, 8);
+            ctx.strokeStyle = '#52525b';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(wx + 0.5, wy + 0.5, TILE - 1, TILE - 9);
+            if (y + 1 < MAP_H && state.map[y + 1][x] !== TILE_WALL && state.map[y + 1][x] !== TILE_VOID) {
+              ctx.fillStyle = x % 2 === 0 ? '#eab308' : '#18181b';
+              ctx.fillRect(wx, wy + TILE - 4, TILE, 4);
+            }
+          } else {
+            ctx.fillStyle = '#283142';
+            ctx.fillRect(wx, wy, TILE, TILE);
+            ctx.fillStyle = '#1c2331';
+            ctx.fillRect(wx, wy + TILE - 8, TILE, 8);
+            ctx.strokeStyle = '#3b475e';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(wx + 0.5, wy + 0.5, TILE - 1, TILE - 9);
+          }
+          continue;
+        }
+
+        const zid = state.zoneMap[y] ? state.zoneMap[y][x] : -1;
+        const explored = state.floor === 0 || (zid >= 0 && state.exploredZones.has(zid));
+
+        if (!explored) {
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#151c2c' : '#131928';
+          ctx.fillRect(wx, wy, TILE, TILE);
+          continue;
+        }
+
+        const fStyle = state.floorStyleMap[y] ? state.floorStyleMap[y][x] : 0;
+        if (fStyle === 1) {
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#20242c' : '#1b1f27';
+          ctx.fillRect(wx, wy, TILE, TILE);
+          ctx.fillStyle = 'rgba(255,255,255,0.045)';
+          ctx.fillRect(wx + 4, wy + 6, TILE - 8, 2);
+          ctx.fillRect(wx + 4, wy + 15, TILE - 8, 2);
+          ctx.fillRect(wx + 4, wy + 24, TILE - 8, 2);
+        } else if (fStyle === 2) {
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#221e1c' : '#1d1a18';
+          ctx.fillRect(wx, wy, TILE, TILE);
+          ctx.strokeStyle = 'rgba(234, 179, 8, 0.06)';
+          ctx.strokeRect(wx + 1, wy + 1, TILE - 2, TILE - 2);
+        } else {
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#1c1c22' : '#18181d';
+          ctx.fillRect(wx, wy, TILE, TILE);
+          ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+          ctx.strokeRect(wx, wy, TILE, TILE);
+        }
+
+        if (t === TILE_STAIRS) {
+          const locked = state.enemies.some(e => e.isBoss);
+          ctx.fillStyle = locked ? '#7f1d1d' : '#ca8a04';
+          ctx.fillRect(wx + 2, wy + 2, TILE - 4, TILE - 4);
+          ctx.fillStyle = '#18181b';
+          ctx.fillRect(wx + 5, wy + 5, TILE - 10, TILE - 10);
+          ctx.fillStyle = locked ? '#f43f5e' : '#facc15';
+          ctx.font = 'bold 10px DotGothic16, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(locked ? 'LOCK' : 'UP▲', wx + TILE / 2, wy + 20);
+        } else if (t === TILE_RETURN) {
+          ctx.fillStyle = '#0284c7';
+          ctx.fillRect(wx + 2, wy + 2, TILE - 4, TILE - 4);
+          ctx.fillStyle = '#18181b';
+          ctx.fillRect(wx + 5, wy + 5, TILE - 10, TILE - 10);
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = 'bold 9px DotGothic16, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('BASE▼', wx + TILE / 2, wy + 20);
+        }
+      }
+    }
+
+    ctx.drawImage(DecalLayer.canvas, 0, 0);
+
+    for (const tc of state.torches) {
+      if (!DungeonSystem.isTileExplored(tc.x, tc.y)) continue;
+      const flicker = 0.8 + Math.sin(state.time * 12 + tc.x) * 0.2;
+      const grad = ctx.createRadialGradient(tc.x, tc.y, 2, tc.x, tc.y, 42 * flicker);
+      grad.addColorStop(0, 'rgba(250, 204, 21, 0.24)');
+      grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(tc.x, tc.y, 42 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(tc.x - 2, tc.y - 2, 4, 4);
+    }
+
+    for (const f of state.hubFacilities) {
+      RenderSystem.drawHubFacility(f);
+    }
+
+    for (const pr of state.props) {
+      if (!DungeonSystem.isTileExplored(pr.x, pr.y)) continue;
+      ctx.save();
+      ctx.translate(pr.x, pr.y);
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(-10, 6, 20, 5);
+      if (pr.type === 'barrel') {
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(-9, -11, 18, 20);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(-9, -4, 18, 5);
+        ctx.strokeStyle = '#7f1d1d';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-9, -11, 18, 20);
+      } else {
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(-10, -10, 20, 19);
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-10, -10, 20, 19);
+        ctx.beginPath();
+        ctx.moveTo(-10, -10);
+        ctx.lineTo(10, 9);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    for (const ch of state.chests) {
+      RenderSystem.drawChest(ch);
+    }
+
+    for (const dr of state.doors) {
+      if (dr.open) continue;
+      const nearExplored = state.exploredZones.has(dr.zoneA) || state.exploredZones.has(dr.zoneB);
+      ctx.save();
+      ctx.translate(dr.x, dr.y);
+      const mainCol = nearExplored ? '#52525b' : '#2f3b52';
+      const trimCol = nearExplored ? '#eab308' : '#64748b';
+      const darkCol = nearExplored ? '#18181b' : '#1e293b';
+
+      if (dr.horizontal) {
+        ctx.fillStyle = darkCol;
+        ctx.fillRect(-32, -8, 64, 16);
+        ctx.fillStyle = mainCol;
+        ctx.fillRect(-30, -6, 60, 12);
+        ctx.fillStyle = trimCol;
+        for (let sx = -26; sx <= 18; sx += 12) {
+          ctx.fillRect(sx, -3, 7, 6);
+        }
+        ctx.fillStyle = darkCol;
+        ctx.fillRect(-2, -6, 4, 12);
+      } else {
+        ctx.fillStyle = darkCol;
+        ctx.fillRect(-8, -32, 16, 64);
+        ctx.fillStyle = mainCol;
+        ctx.fillRect(-6, -30, 12, 60);
+        ctx.fillStyle = trimCol;
+        for (let sy = -26; sy <= 18; sy += 12) {
+          ctx.fillRect(-3, sy, 6, 7);
+        }
+        ctx.fillStyle = darkCol;
+        ctx.fillRect(-6, -2, 12, 4);
+      }
+      ctx.restore();
+    }
+
+    for (const d of state.drops) {
+      if (!DungeonSystem.isTileExplored(d.x, d.y)) continue;
+      if (d.kind === 'coin') {
+        const cy = d.y - d.z - Math.sin(d.bob) * 2;
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y + 4, 4, 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(d.x, cy, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(d.x - 1, cy - 2, 2, 4);
+      } else {
+        const it = d.item;
+        const itemY = d.y - d.z - Math.sin(d.bob) * 3.5;
+        const ringColor = it.rarity === 'legend' ? '#fde047' : it.rarity === 'unique' ? '#f43f5e' : it.rarity === 'rare' ? '#38bdf8' : '#a1a1aa';
+
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y + 7, 10, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (it.rarity === 'legend' || it.rarity === 'unique') {
+          const beamCol = it.rarity === 'legend' ? 'rgba(253, 224, 71, 0.55)' : 'rgba(244, 63, 94, 0.42)';
+          const beam = ctx.createLinearGradient(d.x, itemY, d.x, itemY - 52);
+          beam.addColorStop(0, beamCol);
+          beam.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = beam;
+          ctx.fillRect(d.x - 9, itemY - 52, 18, 52);
+        }
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.beginPath();
+        ctx.arc(d.x, itemY, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = it.rarity === 'legend' ? 2.8 : it.rarity === 'unique' ? 2.4 : 1.8;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '16px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(it.icon, d.x, itemY + 1);
+        if (it.shortTag) {
+          ctx.font = 'bold 8px DotGothic16, monospace';
+          ctx.fillStyle = it.tagColor || '#ffffff';
+          ctx.fillText(it.shortTag, d.x, itemY + 11);
+        }
+        ctx.restore();
+      }
+    }
+
+    for (const e of state.enemies) {
+      if (DungeonSystem.isTileExplored(e.x, e.y)) RenderSystem.drawEnemy(e);
+    }
+    if (state.pet) RenderSystem.drawPet(state.pet);
+    RenderSystem.drawPlayer(state.player);
+
+    for (const s of state.slashes) {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.ang);
+      ctx.globalAlpha = s.life / s.maxLife;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, -0.95, 0.95);
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const sz of state.shockZones) {
+      ctx.save();
+      ctx.globalAlpha = sz.life / sz.maxLife;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(sz.x, sz.y, sz.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const pr of state.projectiles) RenderSystem.drawProjectile(pr);
+    for (const db of state.debris) {
+      ctx.fillStyle = db.color;
+      ctx.fillRect(db.x, db.y, db.size, db.size);
+    }
+
+    if (dragState.active && dragState.overCanvas) {
+      const p = state.player;
+      const ang = Math.atan2(mouse.worldY - p.y, mouse.worldX - p.x);
+      const d = clamp(dist(p.x, p.y, mouse.worldX, mouse.worldY), 55, 290);
+      const tx = p.x + Math.cos(ang) * d;
+      const ty = p.y + Math.sin(ang) * d;
+
+      ctx.save();
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#f43f5e';
+      ctx.beginPath();
+      ctx.arc(tx, ty, 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 11px DotGothic16, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('THROW!', tx, ty - 16);
+      ctx.restore();
+    }
+
+    for (const t of state.texts) {
+      ctx.save();
+      ctx.globalAlpha = clamp(t.life / t.maxLife, 0, 1);
+      ctx.font = `bold ${t.size}px DotGothic16, monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#000000';
+      ctx.fillText(t.text, t.x + 1, t.y + 1);
+      ctx.fillStyle = t.color;
+      ctx.fillText(t.text, t.x, t.y);
+      ctx.restore();
+    }
+
+    ctx.restore();
+    UISystem.drawMinimap();
+  }
+
+  let lastTs = 0;
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+    lastTs = ts;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+
+  // =========================================================================
+  // [SECTION 11] イベントリスナー登録
+  // =========================================================================
+  window.addEventListener('resize', resizeCanvas);
+
+  window.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (state.mode !== 'play') return;
+
+    if (e.code === 'Escape' && state.modalOpen && !state.chestSpinning) {
+      UISystem.closeAllModals();
+      return;
+    }
+    if (e.code === 'KeyE') {
+      if (state.modalOpen === 'shop' || state.modalOpen === 'pet') {
+        UISystem.closeAllModals();
+        return;
+      }
+      if (!state.modalOpen) {
+        const chest = state.chests.find(c => !c.opened && dist(state.player.x, state.player.y, c.x, c.y) < 70);
+        if (chest) {
+          UISystem.openChestGacha(chest);
+          return;
+        }
+        if (state.floor === 0) {
+          const vend = state.hubFacilities.find(f => f.type === 'vending');
+          if (vend && dist(state.player.x, state.player.y, vend.x, vend.y) < 75) {
+            UISystem.openShopModal();
+            return;
+          }
+          const petSt = state.hubFacilities.find(f => f.type === 'petStation');
+          if (petSt && dist(state.player.x, state.player.y, petSt.x, petSt.y) < 75) {
+            UISystem.openPetModal();
+            return;
+          }
+        }
+      }
+    }
+    if (state.modalOpen) return;
+
+    if (e.code === 'Digit1') { state.activeSlot = 0; UISystem.renderInventory(); }
+    if (e.code === 'Digit2') { state.activeSlot = 1; UISystem.renderInventory(); }
+    if (e.code === 'Digit3') { state.activeSlot = 2; UISystem.renderInventory(); }
+    if (e.code === 'Digit4') { state.activeSlot = 3; UISystem.renderInventory(); }
+  });
+
+  window.addEventListener('keyup', e => {
+    keys[e.code] = false;
+  });
+
+  window.addEventListener('wheel', e => {
+    if (state.mode !== 'play' || state.modalOpen) return;
+    state.activeSlot = (state.activeSlot + (e.deltaY > 0 ? 1 : 3)) % 4;
+    UISystem.renderInventory();
+  });
+
+  window.addEventListener('mousemove', e => {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+    const mw = screenToWorld(mouse.x, mouse.y);
+    mouse.worldX = mw.x;
+    mouse.worldY = mw.y;
+
+    if (dragState.active) {
+      InventoryDnD.onMove(e.clientX, e.clientY);
+      return;
+    }
+
+    if (state.mode === 'play' && !state.modalOpen && e.target === canvas) {
+      const hovered = state.drops.find(
+        d => d.kind === 'item' && DungeonSystem.isTileExplored(d.x, d.y) && dist(mouse.worldX, mouse.worldY, d.x, d.y) < 20
+      );
+      if (hovered) {
+        const canGrab = dist(state.player.x, state.player.y, hovered.x, hovered.y) <= PICKUP_RANGE;
+        UISystem.showTooltip(
+          hovered.item,
+          e.clientX,
+          e.clientY,
+          canGrab ? '左ドラッグで工具箱・スロットへ収納' : 'もう少し近づくとドラッグで拾えます'
+        );
+      } else {
+        UISystem.hideTooltip();
+      }
+    }
+  });
+
+  window.addEventListener('mouseup', e => {
+    if (e.button === 0) mouse.down = false;
+    if (dragState.active) InventoryDnD.onRelease(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('mousedown', e => {
+    if (state.mode !== 'play' || state.modalOpen || e.button !== 0) return;
+    AudioSystem.init();
+
+    const rect = canvas.getBoundingClientRect();
+    const mw = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const wx = mw.x;
+    const wy = mw.y;
+
+    const clickedChest = state.chests.find(c => !c.opened && dist(wx, wy, c.x, c.y) < 26);
+    if (clickedChest) {
+      if (dist(state.player.x, state.player.y, clickedChest.x, clickedChest.y) < 85) {
+        UISystem.openChestGacha(clickedChest);
+      } else {
+        UISystem.toast('チェストにもう少し近づいてください', 'text-yellow-300');
+      }
+      return;
+    }
+
+    if (state.floor === 0) {
+      const vend = state.hubFacilities.find(f => f.type === 'vending');
+      if (vend && dist(wx, wy, vend.x, vend.y) < 28) {
+        if (dist(state.player.x, state.player.y, vend.x, vend.y) < 90) UISystem.openShopModal();
+        else UISystem.toast('自販機にもう少し近づいてください', 'text-amber-300');
+        return;
+      }
+      const petSt = state.hubFacilities.find(f => f.type === 'petStation');
+      if (petSt && dist(wx, wy, petSt.x, petSt.y) < 28) {
+        if (dist(state.player.x, state.player.y, petSt.x, petSt.y) < 90) UISystem.openPetModal();
+        else UISystem.toast('ペットカプセルにもう少し近づいてください', 'text-fuchsia-300');
+        return;
+      }
+    }
+
+    const clickedDrop = state.drops.find(
+      d => d.kind === 'item' && DungeonSystem.isTileExplored(d.x, d.y) && dist(wx, wy, d.x, d.y) < 22
+    );
+    if (clickedDrop) {
+      if (dist(state.player.x, state.player.y, clickedDrop.x, clickedDrop.y) <= PICKUP_RANGE) {
+        InventoryDnD.startFromGround(clickedDrop, e.clientX, e.clientY);
+      } else {
+        UISystem.toast('遠すぎます！もう少し近づいて掴んでください', 'text-amber-300');
+      }
+      return;
+    }
+
+    mouse.down = true;
+    CombatSystem.castWeaponSkill(false);
+  });
+
+  document.getElementById('btnStart').addEventListener('click', startGame);
+  document.getElementById('btnRetry').addEventListener('click', startGame);
+
+  document.getElementById('btnSound').addEventListener('click', () => {
+    AudioSystem.enabled = !AudioSystem.enabled;
+    document.getElementById('btnSound').textContent = AudioSystem.enabled ? '🔊 ON' : '🔇 OFF';
+  });
+
+  document.getElementById('btnPetHud').addEventListener('click', () => {
+    if (state.mode !== 'play') return;
+    if (state.floor === 0) UISystem.openPetModal();
+    else UISystem.toast('ペットの変更・ガチャは0Fロビーで行えます', 'text-fuchsia-300');
+  });
+
+  document.getElementById('fmCancel').addEventListener('click', () => {
+    UISystem.closeAllModals();
+    state.stairsCd = 1.4;
+  });
+
+  document.getElementById('fmConfirm').addEventListener('click', () => {
+    const target = state.pendingTransition ? state.pendingTransition.targetFloor : 1;
+    UISystem.closeAllModals();
+    enterFloor(target);
+  });
+
+  document.getElementById('shopClose').addEventListener('click', () => UISystem.closeAllModals());
+  document.getElementById('petClose').addEventListener('click', () => UISystem.closeAllModals());
+  document.getElementById('btnPetGacha').addEventListener('click', () => UISystem.rollPetGacha());
+  document.getElementById('cmClaim').addEventListener('click', () => UISystem.claimChestReward());
+
+  window.onload = () => {
+    resizeCanvas();
+    requestAnimationFrame(loop);
+  };
+})();
+</script>
+</body>
+</html>

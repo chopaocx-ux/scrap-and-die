@@ -1,0 +1,160 @@
+import { BOSSES, ENEMIES } from '../data/enemies.ts';
+import { getPetDef } from '../data/pets.ts';
+import type { Drop, EnemyKind, Player } from '../types/index.ts';
+import { AudioSystem } from './AudioSystem.ts';
+import { rand, randInt } from './constants.ts';
+import { state } from './state.ts';
+import { UISystem } from './UISystem.ts';
+
+/** プレイヤー・ペット・敵・ドロップ・破片の生成 */
+export const EntitySystem = {
+  nextEnemyId: 1,
+
+  createPlayer(x: number, y: number): Player {
+    return {
+      x,
+      y,
+      r: 10,
+      hp: 100,
+      maxHp: 100,
+      mp: 80,
+      maxMp: 80,
+      level: 1,
+      exp: 0,
+      nextExp: 35,
+      gold: 30,
+      speed: 215,
+      autoAtkCd: 0,
+      invuln: 0,
+      facing: 0,
+      speedBuff: 0,
+      atkBuff: 0,
+    };
+  },
+
+  spawnEquippedPet() {
+    const p = state.player;
+    if (!p) return;
+    const def = getPetDef(state.equippedPetId);
+    state.pet = {
+      id: def.id,
+      role: def.role,
+      x: p.x + 22,
+      y: p.y + 12,
+      r: 8,
+      speed: def.speed,
+      atkCd: 0,
+      healCd: 0,
+      spinFx: 0,
+      path: [],
+      pathCd: 0,
+    };
+  },
+
+  spawnEnemy(x: number, y: number, floor: number) {
+    const roll = Math.random();
+    let kind: EnemyKind = 'scrapper';
+    if (roll > 0.72) kind = 'heavy';
+    else if (roll > 0.42) kind = 'welder';
+
+    const { hp: baseHp, atk, ...base } = ENEMIES[kind];
+    const hp = Math.round(baseHp * (1 + (floor - 1) * 0.32));
+    state.enemies.push({
+      ...base,
+      id: this.nextEnemyId++,
+      kind,
+      isBoss: false,
+      isMajor: false,
+      bossTitle: '',
+      x,
+      y,
+      hp,
+      maxHp: hp,
+      atk: Math.round(atk * (1 + (floor - 1) * 0.22)),
+      shootCd: rand(0.8, 1.8),
+      dashCd: 0,
+      hitFlash: 0,
+      stunTimer: 0,
+      vx: 0,
+      vy: 0,
+    });
+  },
+
+  spawnBoss(x: number, y: number, floor: number, isMajor: boolean) {
+    const { title, hp: baseHp, atk, ...base } = isMajor ? BOSSES.major : BOSSES.mid;
+    const hp = Math.round(baseHp * (1 + (floor - 1) * 0.35));
+    state.enemies.push({
+      ...base,
+      id: this.nextEnemyId++,
+      kind: isMajor ? 'majorBoss' : 'midBoss',
+      isBoss: true,
+      isMajor,
+      bossTitle: `${title} Lv.${floor}`,
+      x,
+      y,
+      hp,
+      maxHp: hp,
+      atk: Math.round(atk * (1 + (floor - 1) * 0.18)),
+      shootCd: 1.5,
+      dashCd: 3.2,
+      hitFlash: 0,
+      stunTimer: 0,
+      vx: 0,
+      vy: 0,
+    });
+  },
+
+  spawnDrop<K extends Drop['kind']>(x: number, y: number, kind: K, payload: Extract<Drop, { kind: K }>['item']) {
+    const ang = rand(0, Math.PI * 2);
+    const spd = rand(38, 86);
+    state.drops.push({
+      kind,
+      x,
+      y,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+      z: 10,
+      vz: rand(70, 120),
+      item: payload,
+      bob: rand(0, Math.PI * 2),
+    } as Drop);
+  },
+
+  spawnDebris(x: number, y: number, count: number, colors: string[], stain = true) {
+    for (let i = 0; i < count; i++) {
+      const ang = rand(0, Math.PI * 2);
+      const spd = rand(50, 175);
+      state.debris.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        size: randInt(2, 5),
+        color: colors[randInt(0, colors.length - 1)],
+        life: rand(0.24, 0.55),
+        stain,
+      });
+    }
+  },
+
+  addText(x: number, y: number, text: string, color = '#ffffff', size = 12) {
+    state.texts.push({ x, y, text, color, size, life: 0.72, maxLife: 0.72 });
+  },
+
+  grantExp(amount: number) {
+    const p = state.player;
+    p.exp += amount;
+    while (p.exp >= p.nextExp) {
+      p.exp -= p.nextExp;
+      p.level += 1;
+      p.nextExp = Math.round(p.nextExp * 1.38 + 15);
+      p.maxHp += 16;
+      p.hp = p.maxHp;
+      p.maxMp += 8;
+      p.mp = p.maxMp;
+      AudioSystem.levelUp();
+      this.addText(p.x, p.y - 26, `RANK UP! ${p.level}`, '#a3e635', 15);
+      UISystem.toast(`RANK ${p.level} に到達。HP・ST全回復`, 'text-lime-300');
+    }
+  },
+};

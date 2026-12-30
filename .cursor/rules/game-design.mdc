@@ -1,0 +1,32 @@
+---
+description: SCRAP & DIE の絶対仕様と移行の進め方
+alwaysApply: true
+---
+
+# 絶対仕様
+
+- 耐久度システムは実装しない（工具は壊れない）。
+- 攻撃力(ATK)・消費ST・クールタイム(CD)の数値はUIに表示しない。名前とモディファイアだけで伝える。
+- 消耗品・回復アイテムはすべて「缶詰」モチーフにする（食べてバフ／投げて戦術効果）。
+- 通貨単位は `SC`（スクラップコイン）に統一する。
+- 鉄扉はプレイヤーの直接体当たりでのみ壊せる（飛び道具は弾く）。壊すと向こう側の区画の霧が一気に晴れる。
+- 背景（漆黒）と未探索の霧（スレートブルー系）は別色にする。霧の中でも部屋の外壁シルエットは見せる。
+- 10の倍数フロアは大ボス専用、それ以外の5の倍数フロアは中ボス専用の固定マップにする。
+- 入力処理は `InputManager` に集約する。ドラッグ＆ドロップは Pointer Events で実装し、mouse 系イベントは使わない。
+
+# 構成
+
+- `src/types/` 型定義、`src/data/` マスターデータ、`src/game/` エンジン、`src/store/` Zustand、`src/components/` React UI。
+- `src/game/` は React に依存させない。UIとの橋渡しは Zustand ストアだけで行う。
+- 詳細は `docs/設計書.md` を参照。設計書の `inishie_roguelike.html` は `docs/prototype.html` のこと。
+
+# 変更するとき
+
+- 設計書5章の Step 1〜5 は移植済み。`docs/prototype.html` は元の挙動を確かめる資料で、編集しない。
+- 頼まれていないバランス数値の変更はしない。
+- `src/game/state.ts` の `state` がゲームの実体。React へ渡す写しは `UISystem` だけが書く。
+- 工具・缶詰・ペット・敵・ボス階の形は `src/data/` で足す。缶詰の効果は `InventoryDnD.tryUseItem`（食べる）と `CombatSystem.resolveThrownImpact`（投げる）にある。
+- セーブするのはロッカー・ペット・最高到達階だけ（`src/game/save.ts`）。形を変えるときは古いセーブも読めるようにする。
+- UI はPCとスマホ横画面（844×390、Tailwind の `short:`）の両方で確認する。
+- import は拡張子 `.ts` / `.tsx` まで書く（`npm test` が Node で直接実行するため）。
+- 変更後は `npm run build`、`npm run lint`、`npm test` を通す。
