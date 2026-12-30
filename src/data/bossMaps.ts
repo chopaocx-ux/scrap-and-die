@@ -66,3 +66,29 @@ export const MAJOR_BOSS_MAP: BossMap = {
   bossY: 11,
   startY: 29,
 };
+
+/** 廃ゲームセンターの中ボス階。クレーン機の中を模した、柱のない四角い箱 */
+export const ARCADE_MID_MAP: BossMap = { ...MID_BOSS_MAP, pillars: [] };
+
+/** 廃ゲームセンターの大ボス階。ゲーム画面を模した、切り欠きのない長方形 */
+export const ARCADE_MAJOR_MAP: BossMap = { ...MAJOR_BOSS_MAP, styles: [], voids: [], pillars: [] };
+
+/** 廃水族館の中ボス階。水を抜いた水槽 */
+export const AQUARIUM_MID_MAP: BossMap = { ...MID_BOSS_MAP, pillars: [] };
+
+/** 廃水族館の大ボス階。角を落とした大水槽 */
+export const AQUARIUM_MAJOR_MAP: BossMap = { ...MAJOR_BOSS_MAP, styles: [], pillars: [] };
+
+/** 廃遊園地の中ボス階。サーカスの舞台 */
+export const PARK_MID_MAP: BossMap = { ...MID_BOSS_MAP, pillars: [] };
+
+/** 廃遊園地の大ボス階。木馬が端から端まで駆け抜ける広場 */
+export const PARK_MAJOR_MAP: BossMap = { ...MAJOR_BOSS_MAP, styles: [], voids: [], pillars: [] };
+
+/** 階層帯ごとのボス階 [中ボス, 大ボス] */
+export const BOSS_MAPS: [BossMap, BossMap][] = [
+  [MID_BOSS_MAP, MAJOR_BOSS_MAP],
+  [ARCADE_MID_MAP, ARCADE_MAJOR_MAP],
+  [AQUARIUM_MID_MAP, AQUARIUM_MAJOR_MAP],
+  [PARK_MID_MAP, PARK_MAJOR_MAP],
+];

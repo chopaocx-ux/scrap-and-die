@@ -1,7 +1,9 @@
+import { ItemIcon } from './ItemIcon.tsx';
 import { useShallow } from 'zustand/react/shallow';
 import { floorTitle } from '../data/floors.ts';
 import { getPetDef } from '../data/pets.ts';
-import { openPetFromHud, toggleSound } from '../game/Engine.ts';
+import { MAP_H, MAP_W } from '../game/constants.ts';
+import { openPetFromHud, openSoundFromHud } from '../game/Engine.ts';
 import { UISystem } from '../game/UISystem.ts';
 import { setMinimap } from '../game/view.ts';
 import { useGameStore } from '../store/useGameStore.ts';
@@ -50,37 +52,32 @@ function Status() {
 }
 
 function BossBar() {
-  const s = useGameStore(useShallow(s => ({ name: s.bossName, hp: s.bossHp, max: s.bossMaxHp })));
-  if (!s.name) return null;
+  const s = useGameStore(useShallow(s => ({ hp: s.bossHp, max: s.bossMaxHp })));
+  if (s.hp <= 0) return null;
   return (
-    <div className="retro-panel pointer-events-none! absolute top-3 left-1/2 z-20 w-[260px] -translate-x-1/2 rounded-lg px-4 py-2 md:w-[360px] short:w-[260px] short:py-1">
-      <div className="mb-1 flex items-center justify-between text-xs">
-        <span className="font-bold tracking-wider text-rose-400">{s.name}</span>
-        <span className="text-[10px] text-gray-300">{s.hp}/{s.max}</span>
-      </div>
-      <div className="bar-bg h-3.5 w-full overflow-hidden rounded short:h-2.5">
-        <div className="h-full bg-linear-to-r from-rose-600 to-amber-500" style={{ width: `${(s.hp / s.max) * 100}%` }} />
-      </div>
+    <div
+      className="pointer-events-none! absolute top-4 left-1/2 z-20 h-1.5 w-[200px] -translate-x-1/2 overflow-hidden rounded-full bg-black/50 opacity-80 ring-1 ring-black/60 short:top-2.5 short:h-1 short:w-[150px]"
+      role="progressbar" aria-label="ボスのHP" aria-valuemin={0} aria-valuemax={s.max} aria-valuenow={s.hp}
+    >
+      <div className="h-full bg-rose-600" style={{ width: `${(s.hp / s.max) * 100}%` }} />
     </div>
   );
 }
 
 function PetAndMap() {
   const pet = useGameStore(s => s.equippedPetId);
-  const petLv = useGameStore(s => s.petLevels[pet] ?? 1);
-  const soundOn = useGameStore(s => s.soundOn);
-  const status = useGameStore(s => (s.floor < 0 ? 'TEST ROOM' : s.floor === 0 ? 'SAFE ZONE' : s.bossAlive ? 'BOSS ARENA' : floorTitle(s.floor)));
+  const soundOn = useGameStore(s => s.volume.bgm > 0 || s.volume.se > 0);
+  const status = useGameStore(s => (s.floor < 0 ? 'TEST ROOM' : s.bossAlive ? 'BOSS ARENA' : floorTitle(s.floor)));
   const def = pet ? getPetDef(pet) : null;
   return (
     <div className="pointer-events-none! absolute top-2 right-2 z-10 flex flex-col items-end gap-2 sm:top-3 sm:right-3 short:gap-1">
       <div className="pointer-events-auto flex items-center gap-2">
-        <button className="retro-panel flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs hover:border-yellow-400" onClick={openPetFromHud}>
-          <span className="text-base leading-none">{def?.icon ?? '—'}</span>
+        <button className="retro-panel flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs hover:border-yellow-400" onClick={openPetFromHud} aria-label={`ペット: ${def?.name ?? 'なし'}`}>
+          <span className="text-base leading-none">{def ? <ItemIcon icon={def.icon} /> : '—'}</span>
           <span className="font-bold text-fuchsia-300 short:hidden">{def?.name ?? 'ペットなし'}</span>
-          {def && <span className="text-[10px] text-yellow-300">Lv.{petLv}</span>}
         </button>
-        <button className="retro-btn rounded-md px-2.5 py-1.5 text-xs" onClick={toggleSound} aria-label="サウンド" aria-pressed={soundOn}>
-          {soundOn ? '🔊 ON' : '🔇 OFF'}
+        <button className="retro-btn rounded-md px-2.5 py-1.5 text-xs" onClick={openSoundFromHud} aria-label="音量">
+          {soundOn ? '🔊' : '🔇'}<span className="ml-1 short:hidden">音量</span>
         </button>
         <MenuButton />
       </div>
@@ -89,7 +86,7 @@ function PetAndMap() {
           <span>RADAR</span>
           <span className="text-yellow-300">{status}</span>
         </div>
-        <canvas ref={setMinimap} width={144} height={108} className="rounded-sm border border-zinc-700 bg-[#070709] short:h-[72px] short:w-24" />
+        <canvas ref={setMinimap} width={MAP_W * 3} height={MAP_H * 3} className="h-[108px] w-36 rounded-sm border border-zinc-700 bg-[#070709] short:h-[72px] short:w-24" />
       </div>
     </div>
   );

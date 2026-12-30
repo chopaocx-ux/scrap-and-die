@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import type { GameMode, Item, ModalKind, Rarity, ShopEntry, SlotSource, Slots } from '../types/index.ts';
+import { DEFAULT_VOLUME } from '../data/bgm.ts';
+import type { GameMode, Item, ModalKind, Rarity, ShopEntry, SlotSource, Slots, Volume } from '../types/index.ts';
 
 export interface Toast {
   id: number;
@@ -19,11 +20,12 @@ export interface ChestView {
 export const useGameStore = create(() => ({
   mode: 'title' as GameMode,
   touch: false,
-  soundOn: true,
+  volume: { ...DEFAULT_VOLUME } as Volume,
   bagOpen: false,
 
   floor: 0,
   bestFloor: 0,
+  clearedBoss: 0,
   level: 1,
   gold: 0,
   hp: 0,
@@ -38,7 +40,6 @@ export const useGameStore = create(() => ({
   stunBuff: 0,
   hurtBuff: 0,
   bossAlive: false,
-  bossName: '',
   bossHp: 0,
   bossMaxHp: 1,
   /** 近くの施設・床アイテムに対する操作名（タッチ用ボタン） */
@@ -50,8 +51,10 @@ export const useGameStore = create(() => ({
   hotbar: [] as Slots,
   bag: [] as Slots,
   storage: [] as Slots,
+  storagePick: null as { source: SlotSource; index: number } | null,
   ownedPets: [] as string[],
-  petLevels: {} as Record<string, number>,
+  petSlot: [] as Slots,
+  petCd: 0,
   equippedPetId: 'hound',
   seenEnemies: [] as string[],
   seenWeapons: [] as string[],

@@ -1,9 +1,11 @@
+import { CANS } from '../data/cans.ts';
 import { useGameStore } from '../store/useGameStore.ts';
 import type { Item, ItemDrop, SlotSource } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
 import { noteItem } from './Codex.ts';
 import { CombatSystem } from './CombatSystem.ts';
 import { EntitySystem } from './EntitySystem.ts';
+import { transferStorage } from './HubActions.ts';
 import { dragState, mouse, state } from './state.ts';
 import { UISystem } from './UISystem.ts';
 import { canvas, updateMouse } from './view.ts';
@@ -13,8 +15,13 @@ const lastTap = { key: '', at: 0 };
 
 type PointerLike = Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerId' | 'pointerType'>;
 
-export const itemHint = (item: Item) => {
-  if (item.category !== 'consumable') return 'ドラッグで移動 / 画面へドラッグで投げる';
+export const itemHint = (item: Item, source?: SlotSource) => {
+  if (state.modalOpen === 'storage') {
+    const act = source === 'storage' ? '取り出す' : '預ける';
+    return state.touch ? `2回タップで${act}` : `右クリックで${act} / ドラッグで移動`;
+  }
+  if (source === 'petSlot') return 'ペットが自動で使う（威力半分）';
+  if (item.category !== 'consumable') return state.pet ? 'ドラッグで移動・ペットに渡す / 画面へドラッグで投げる' : 'ドラッグで移動 / 画面へドラッグで投げる';
   return state.touch ? 'ダブルタップで食べる / 画面へドラッグで投げる' : '右クリックで食べる / 画面へドラッグで投げる';
 };
 
@@ -47,7 +54,8 @@ export const InventoryDnD = {
 
   slotDown(source: SlotSource, index: number, e: PointerLike) {
     if (state.mode !== 'play' || dragState.active) return;
-    if (source === 'hotbar') {
+    const inStorage = state.modalOpen === 'storage';
+    if (source === 'hotbar' && !inStorage) {
       state.activeSlot = index;
       UISystem.renderInventory();
     }
@@ -59,10 +67,11 @@ export const InventoryDnD = {
     const isDouble = lastTap.key === key && performance.now() - lastTap.at < DOUBLE_TAP_MS;
     lastTap.key = key;
     lastTap.at = isDouble ? 0 : performance.now();
-    if (isDouble && item.category === 'consumable') {
-      this.tryUseItem(source, index);
+    if (isDouble && (inStorage || item.category === 'consumable')) {
+      this.quickUse(source, index);
       return;
     }
+    if (inStorage) state.storagePick = { source, index };
 
     list[index] = null;
     begin(source, index, item, e);
@@ -90,17 +99,24 @@ export const InventoryDnD = {
     if (!dragState.active || !item) return;
     const { slot, onCanvas } = slotAt(e.clientX, e.clientY);
 
-    if (slot) {
-      const list = this.getList(slot.source);
-      const swapped = list[slot.index];
+    const list = slot ? this.getList(slot.source) : [];
+    const swapped = slot ? list[slot.index] : null;
+    const badPet = !!slot && ((slot.source === 'petSlot' && item.category !== 'weapon') || (dragState.source === 'petSlot' && !!swapped && swapped.category !== 'weapon'));
+    if (badPet) {
+      this.restoreOrigin();
+      AudioSystem.play('uiError');
+      UISystem.toast('ペットに持たせられるのは工具だけです', 'text-amber-300');
+    } else if (slot) {
       list[slot.index] = item;
+      if (state.modalOpen === 'storage') state.storagePick = slot;
       if (swapped) {
         if (dragState.source === 'ground') EntitySystem.spawnDrop(state.player.x, state.player.y + 10, 'item', swapped);
         else this.getList(dragState.source)[dragState.index] = swapped;
       }
       noteItem(item);
-      AudioSystem.pickup();
-    } else if (onCanvas) {
+      if (dragState.source === 'ground') AudioSystem.play('pickup');
+      else if (slot.source !== dragState.source || slot.index !== dragState.index) AudioSystem.play('equip');
+    } else if (onCanvas && state.modalOpen !== 'storage') {
       updateMouse(e.clientX, e.clientY);
       CombatSystem.throwItem(item, mouse.worldX, mouse.worldY);
     } else {
@@ -110,7 +126,7 @@ export const InventoryDnD = {
     const tapped = !!slot && slot.source === dragState.source && slot.index === dragState.index;
     end();
     // タッチにはホバーがないので、タップしたら説明を出す
-    if (tapped && e.pointerType === 'touch') UISystem.showTooltip(item, e.clientX, e.clientY, itemHint(item));
+    if (tapped && e.pointerType === 'touch' && state.modalOpen !== 'storage') UISystem.showTooltip(item, e.clientX, e.clientY, itemHint(item, slot.source));
   },
 
   restoreOrigin() {
@@ -126,18 +142,27 @@ export const InventoryDnD = {
     end();
   },
 
+  /** 右クリックや2回タップ。ロッカーの中では出し入れになる */
+  quickUse(source: SlotSource, index: number) {
+    if (state.modalOpen === 'storage') transferStorage(source, index);
+    else this.tryUseItem(source, index);
+  },
+
   tryUseItem(source: SlotSource, index: number) {
     const list = this.getList(source);
     const item = list[index];
     if (state.mode !== 'play' || item?.category !== 'consumable') return;
     const p = state.player;
 
-    if (item.type === 'canned') {
+    const spec = CANS[item.type];
+    const heal = Math.round(p.maxHp * spec.heal);
+    if (spec.healOnly) {
       if (p.hp >= p.maxHp) {
+        AudioSystem.play('uiError');
         UISystem.toast('HPは満タンです', 'text-gray-300');
         return;
       }
-      EntitySystem.addText(p.x, p.y - 20, `+${item.heal} HP`, '#34d399', 14);
+      EntitySystem.addText(p.x, p.y - 20, `+${heal} HP`, '#34d399', 14);
     } else if (item.type === 'energy') {
       p.mp = p.maxMp;
       p.speedBuff = 8.0;
@@ -153,10 +178,12 @@ export const InventoryDnD = {
       p.atkBuff = 8.0;
       EntitySystem.addText(p.x, p.y - 22, '🔥攻撃力UP', '#fb923c', 14);
     }
-    p.hp = Math.min(p.maxHp, p.hp + item.heal);
+    p.hp = Math.min(p.maxHp, p.hp + heal);
 
     list[index] = null;
-    AudioSystem.pickup();
+    AudioSystem.play('eat');
+    if (spec.healOnly) AudioSystem.play('heal', { delay: 0.15 });
+    else if (item.type !== 'freeze') AudioSystem.play('buff', { delay: 0.15 });
     UISystem.hideTooltip();
     UISystem.renderInventory();
   },
@@ -175,6 +202,9 @@ export const InventoryDnD = {
     }
     const bag = state.bag.findIndex(s => s?.category === 'consumable');
     if (bag >= 0) this.tryUseItem('bag', bag);
-    else UISystem.toast('食べる缶詰がない', 'text-gray-300');
+    else {
+      AudioSystem.play('uiError');
+      UISystem.toast('食べる缶詰がない', 'text-gray-300');
+    }
   },
 };

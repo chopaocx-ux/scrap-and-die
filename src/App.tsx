@@ -1,4 +1,5 @@
 import { GameCanvas } from './components/GameCanvas.tsx';
+import { GameFrame } from './components/GameFrame.tsx';
 import { Hotbar } from './components/Hotbar.tsx';
 import { HudTop } from './components/HudTop.tsx';
 import { InventoryGrid } from './components/InventoryGrid.tsx';
@@ -14,19 +15,21 @@ export default function App() {
   const touch = useGameStore(s => s.touch);
   return (
     <>
-      <GameCanvas />
-      {mode !== 'title' && (
-        <div className="safe-area">
-          <HudTop />
-          <Hotbar />
-          <InventoryGrid />
-          {touch && <TouchControls />}
-        </div>
-      )}
-      <Modals />
-      {mode === 'title' && <TitleScreen />}
-      {mode === 'gameover' && <GameOverScreen />}
-      <Toasts />
+      <GameFrame>
+        <GameCanvas />
+        {mode !== 'title' && (
+          <div className="safe-area">
+            <HudTop />
+            <Hotbar />
+            <InventoryGrid />
+            {touch && <TouchControls />}
+          </div>
+        )}
+        <Modals />
+        {mode === 'title' && <TitleScreen />}
+        {mode === 'gameover' && <GameOverScreen />}
+        <Toasts />
+      </GameFrame>
       <Tooltip />
       <DragGhost />
       <PortraitGuard />

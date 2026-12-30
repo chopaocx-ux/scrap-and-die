@@ -1,3 +1,5 @@
+import { affixRows } from '../data/affixes.ts';
+import { ItemIcon } from './ItemIcon.tsx';
 import { useGameStore } from '../store/useGameStore.ts';
 
 export function Toasts() {
@@ -16,17 +18,27 @@ export function Tooltip() {
   const tip = useGameStore(s => s.tooltip);
   if (!tip) return null;
   const { item, x, y, hint } = tip;
+  const rows = affixRows(item);
+  // 固定枠の外にはみ出さないようにする
+  const box = document.querySelector('[data-framed]')?.getBoundingClientRect()
+    ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
   return (
     <div
-      className="retro-panel pointer-events-none fixed z-50 w-[235px] rounded-md px-2.5 py-2 text-xs shadow-xl"
+      className="retro-panel pointer-events-none fixed z-50 w-[260px] rounded-md px-2.5 py-2 text-xs shadow-xl"
       style={{
-        left: Math.max(8, Math.min(window.innerWidth - 245, x + 14)),
-        top: Math.max(8, Math.min(window.innerHeight - 140, y + 14)),
+        left: Math.max(box.left + 8, Math.min(box.right - 270, x + 14)),
+        top: Math.max(box.top + 8, Math.min(box.bottom - 130 - rows.length * 20, y + 14)),
       }}
     >
-      <div className={`mb-0.5 font-bold rarity-${item.rarity}`}>{item.rarity === 'legend' && '👑 '}{item.icon} {item.name}</div>
+      <div className={`mb-0.5 font-bold rarity-${item.rarity}`}>{item.rarity === 'legend' && '👑 '}<ItemIcon icon={item.icon} /> {item.name}</div>
       <div className="text-[11px] text-gray-300">{item.desc}</div>
-      {item.affixes.length > 0 && <div className="mt-0.5 text-[11px] text-emerald-300">特性: {item.affixes.join('・')}</div>}
+      {rows.length > 0 ? (
+        <ul className="mt-1 flex flex-col text-[11px] leading-4">
+          {rows.map(r => (
+            <li key={r.label}><span className="font-bold" style={{ color: r.color }}>{r.label}</span> <span className="text-gray-400">{r.desc}</span></li>
+          ))}
+        </ul>
+      ) : item.affixes.length > 0 && <div className="mt-0.5 text-[11px] text-emerald-300">特性: {item.affixes.join('・')}</div>}
       <div className="mt-1 border-t border-gray-700 pt-0.5 text-[10px] text-gray-400">{hint}</div>
     </div>
   );
@@ -40,8 +52,7 @@ export function DragGhost() {
       className="pointer-events-none fixed z-50 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-md border-2 border-amber-400 bg-gray-900/90 shadow-2xl"
       style={{ left: drag.x, top: drag.y }}
     >
-      <span className="text-xl leading-none">{drag.item.icon}</span>
-      {drag.item.shortTag && <span className="mt-0.5 text-[9px] leading-none text-amber-200">{drag.item.shortTag}</span>}
+      <span className="text-xl leading-none"><ItemIcon icon={drag.item.icon} big /></span>
     </div>
   );
 }

@@ -1,8 +1,8 @@
 import type {
-  Burst, Chest, Debris, Door, Drop, Enemy, FloatText, GameMode, HubFacility, Item, ItemDrop, ModalKind, Pet, Player,
-  Point, Projectile, Prop, Room, ShockZone, ShopEntry, SkillFx, SkillMotion, Slash, SlotSource, Slots, Trap,
+  BossArena, BossZone, Burst, Chest, Debris, Door, Drop, Enemy, FloatText, GameMode, HubFacility, HubFood, Item, ItemDrop, ModalKind, Pet, Player,
+  Point, Projectile, Prop, Room, ShockZone, ShopEntry, SkillField, SkillFx, SkillMotion, Slash, SlotSource, Slots, Trap,
 } from '../types/index.ts';
-import { BAG_SIZE } from './constants.ts';
+import { STORAGE_SIZE } from './constants.ts';
 
 /** ゲームループが毎フレーム書き換える実体。UIへは UISystem が Zustand に写す */
 export const state = {
@@ -13,6 +13,13 @@ export const state = {
   floor: 0,
   maxFloor: 0,
   bestFloor: 0,
+  /** 倒したことのある大ボスのうち、最も上の階 */
+  clearedBoss: 0,
+  /** 横丁で食べたことのあるもの */
+  hubFoods: [] as HubFood[],
+  testRoomOpen: false,
+  /** 植木を叩いた回数と揺れ。shutter は 0=閉、1=開 */
+  hubSecret: { hits: 0, shake: 0, shutter: 0 },
   kills: 0,
   totalGold: 0,
   shake: 0,
@@ -41,9 +48,13 @@ export const state = {
   enemies: [] as Enemy[],
   pet: null as Pet | null,
   ownedPets: ['hound'],
-  petLevels: { hound: 1 } as Record<string, number>,
   equippedPetId: 'hound',
   projectiles: [] as Projectile[],
+  bossZones: [] as BossZone[],
+  bossArena: null as BossArena | null,
+  /** 小ダメージ直後の無敵中か */
+  bossGrace: false,
+  playerVel: { x: 0, y: 0 },
   drops: [] as Drop[],
   debris: [] as Debris[],
   slashes: [] as Slash[],
@@ -52,11 +63,16 @@ export const state = {
   skillMotion: null as SkillMotion | null,
   texts: [] as FloatText[],
   burstQueue: [] as Burst[],
+  fields: [] as SkillField[],
   // startGame までは null。プレイ中は必ず存在する
   player: null as unknown as Player,
   hotbar: [] as Slots,
   bag: [] as Slots,
-  storage: Array(BAG_SIZE).fill(null) as Slots,
+  storage: Array(STORAGE_SIZE).fill(null) as Slots,
+  /** 保管ロッカーの画面で選んでいる枠 */
+  storagePick: null as { source: SlotSource; index: number } | null,
+  /** ペットに持たせた工具。1枠だけ */
+  petSlot: [null] as Slots,
   activeSlot: 0,
   chestSpinning: false,
   chestReward: null as Item | null,

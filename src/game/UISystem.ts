@@ -1,5 +1,7 @@
+import { PET_COOLDOWN } from '../data/pets.ts';
 import { useGameStore } from '../store/useGameStore.ts';
-import type { Item, ModalKind } from '../types/index.ts';
+import type { Item, ModalKind, Volume } from '../types/index.ts';
+import { AudioSystem } from './AudioSystem.ts';
 import { clamp } from './constants.ts';
 import { getInteraction } from './HubActions.ts';
 import { Pathfinding } from './Pathfinding.ts';
@@ -39,10 +41,10 @@ export const UISystem = {
       stunBuff: Math.ceil(p.stunTimer),
       hurtBuff: Math.ceil(Math.max(p.burnTimer, p.poisonTimer)),
       bossAlive: state.enemies.some(e => e.isBoss),
-      bossName: boss?.bossTitle ?? '',
       bossHp: boss ? Math.ceil(boss.hp) : 0,
       bossMaxHp: boss?.maxHp ?? 1,
       cds: state.hotbar.map(w => (w?.category === 'weapon' ? Math.round(clamp((w.cdLeft / w.cd) * 100, 0, 100)) : 0)),
+      petCd: state.pet ? Math.round(clamp((state.pet.atkCd / PET_COOLDOWN) * 100, 0, 100)) : 0,
       action: state.touch ? (getInteraction(true)?.label ?? null) : null,
     });
   },
@@ -54,10 +56,12 @@ export const UISystem = {
       hotbar: [...state.hotbar],
       bag: [...state.bag],
       storage: [...state.storage],
+      storagePick: state.storagePick,
       ownedPets: [...state.ownedPets],
-      petLevels: { ...state.petLevels },
+      petSlot: [...state.petSlot],
       equippedPetId: state.equippedPetId,
       bestFloor: state.bestFloor,
+      clearedBoss: state.clearedBoss,
       seenEnemies: [...state.seenEnemies],
       seenWeapons: [...state.seenWeapons],
       seenCans: [...state.seenCans],
@@ -66,6 +70,10 @@ export const UISystem = {
     this.updateHud();
     // ドラッグ中はロッカーから抜けた状態なので、置き終わるまで保存しない
     if (!dragState.active) writeSave();
+  },
+
+  setVolume(volume: Volume) {
+    set({ volume: { ...volume } });
   },
 
   setMode(mode: typeof state.mode) {
@@ -93,16 +101,23 @@ export const UISystem = {
   },
 
   openModal(modal: ModalKind) {
+    if (modal !== 'chest') AudioSystem.play('uiClick');
     state.modalOpen = modal;
     this.hideTooltip();
     set({ modal });
   },
   openFloorModal(target: number) {
-    state.floorTarget = target;
-    set({ floorTarget: target });
+    this.setFloorTarget(target);
     this.openModal('floor');
   },
-  closeAllModals() {
+  setFloorTarget(target: number) {
+    state.floorTarget = target;
+    set({ floorTarget: target });
+  },
+  /** silent は、別の音を鳴らすときに指定する */
+  closeAllModals(silent = false) {
+    if (state.modalOpen && !silent && state.mode !== 'gameover') AudioSystem.play('uiBack');
+    if (state.modalOpen === 'storage') this.hideTooltip();
     state.modalOpen = null;
     state.chestSpinning = false;
     set({ modal: null, chest: null });

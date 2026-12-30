@@ -1,7 +1,20 @@
 export const TILE = 32;
-export const MAP_W = 48;
-export const MAP_H = 36;
+/** PCで使う固定の表示枠（4:3） */
+export const FRAME_W = 960;
+export const FRAME_H = 720;
+/** ダンジョンは区画グリッドで組む。部屋は区画の内側に余白を残して置く */
+export const GRID_COLS = 4;
+export const GRID_ROWS = 3;
+export const CELL_SIZE = 14;
+export const CELL_PAD = 2;
+export const MAX_ROOM = CELL_SIZE - CELL_PAD * 2;
+export const MAP_W = GRID_COLS * CELL_SIZE;
+export const MAP_H = GRID_ROWS * CELL_SIZE;
+/** 敵撃破・木箱破壊で回復オーブが落ちる確率 */
+export const ORB_DROP_ENEMY = 0.5;
+export const ORB_DROP_CRATE = 0.5;
 export const BAG_SIZE = 9;
+export const STORAGE_SIZE = 30;
 export const PICKUP_RANGE = TILE * 3.5;
 
 export const TILE_VOID = 0;

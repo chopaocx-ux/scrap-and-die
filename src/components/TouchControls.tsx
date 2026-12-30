@@ -1,3 +1,4 @@
+import { ItemIcon } from './ItemIcon.tsx';
 import { getInteraction } from '../game/HubActions.ts';
 import { skillPad } from '../game/InputManager.ts';
 import { useGameStore } from '../store/useGameStore.ts';
@@ -44,7 +45,7 @@ export function TouchControls() {
           onPointerUp={e => skillPad.up(e.nativeEvent)}
           onPointerCancel={() => skillPad.cancel()}
         >
-          <span className="leading-none">{item?.icon ?? '－'}</span>
+          <span className="leading-none"><ItemIcon icon={item?.icon ?? '－'} /></span>
           <span className="mt-1 text-[10px] text-yellow-300">{item?.category === 'consumable' ? '食べる' : 'スキル'}</span>
           <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/65" style={{ height: `${cd}%` }} />
         </button>

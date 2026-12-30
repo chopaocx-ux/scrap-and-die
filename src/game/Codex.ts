@@ -24,7 +24,7 @@ export function noteItem(item: Item) {
 }
 
 export function noteHeldItems() {
-  for (const item of [...state.hotbar, ...state.bag, ...state.storage]) {
+  for (const item of [...state.hotbar, ...state.bag, ...state.storage, ...state.petSlot]) {
     if (item) noteItem(item);
   }
 }

@@ -3,7 +3,7 @@ import type { ItemDrop } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
 import { CombatSystem } from './CombatSystem.ts';
 import { PICKUP_RANGE, dist } from './constants.ts';
-import { claimChestReward, getInteraction, openChestGacha } from './HubActions.ts';
+import { claimChestReward, facilityAction, facilityDist, facilityHit, getInteraction, openChestGacha } from './HubActions.ts';
 import { InventoryDnD } from './InventoryDnD.ts';
 import { Pathfinding } from './Pathfinding.ts';
 import { dragState, mouse, state } from './state.ts';
@@ -85,7 +85,7 @@ function pressWorld(e: PointerEvent) {
   const p = state.player;
   const { worldX: wx, worldY: wy } = mouse;
 
-  const chest = state.chests.find(c => !c.opened && dist(wx, wy, c.x, c.y) < 26);
+  const chest = state.chests.find(c => !c.opened && dist(wx, wy, c.x, c.y) < 26 && Pathfinding.isTileExplored(c.x, c.y));
   if (chest) {
     if (dist(p.x, p.y, chest.x, chest.y) < 85) openChestGacha(chest);
     else UISystem.toast('チェストにもう少し近づいてください');
@@ -93,13 +93,12 @@ function pressWorld(e: PointerEvent) {
   }
 
   for (const f of state.hubFacilities) {
-    if ((f.type !== 'vending' && f.type !== 'petStation' && f.type !== 'testGate' && f.type !== 'rack') || dist(wx, wy, f.x, f.y) >= 28) continue;
-    if (dist(p.x, p.y, f.x, f.y) < 90) {
-      if (f.type === 'vending') UISystem.openModal('shop');
-      else if (f.type === 'petStation') UISystem.openModal('pet');
-      else if (f.type === 'rack') UISystem.openModal('rack');
-      else UISystem.openFloorModal(-1);
-    } else UISystem.toast(`${f.label}にもう少し近づいてください`, 'text-amber-300');
+    const act = facilityAction(f);
+    if (!act || !facilityHit(f, wx, wy)) continue;
+    // 店先に落ちている物は先に拾わせる
+    if (f.half && dropAt(22)) break;
+    if (facilityDist(f, p.x, p.y) < (f.half ? 110 : 90)) act.run();
+    else UISystem.toast(`${f.label}にもう少し近づいてください`, 'text-amber-300');
     return true;
   }
 
@@ -183,6 +182,7 @@ function onKeyDown(e: KeyboardEvent) {
   if (e.repeat) return;
 
   const closeOpen = () => {
+    InventoryDnD.cancel();
     if (state.modalOpen === 'chest') claimChestReward();
     else if (state.modalOpen === 'floor') cancelFloorMove();
     else if (state.modalOpen) UISystem.closeAllModals();
@@ -200,7 +200,8 @@ function onKeyDown(e: KeyboardEvent) {
   }
   if (state.mode !== 'play') return;
   if (e.code === 'KeyE') {
-    if (state.modalOpen === 'shop' || state.modalOpen === 'pet' || state.modalOpen === 'rack' || state.modalOpen === 'codex') UISystem.closeAllModals();
+    if (state.modalOpen === 'storage') closeOpen();
+    else if (state.modalOpen === 'shop' || state.modalOpen === 'pet' || state.modalOpen === 'rack' || state.modalOpen === 'codex') UISystem.closeAllModals();
     else getInteraction()?.run();
     return;
   }
@@ -214,6 +215,7 @@ function onKeyDown(e: KeyboardEvent) {
 }
 
 function selectSlot(slot: number) {
+  if (slot !== state.activeSlot) AudioSystem.play('equip', { vol: 0.6 });
   state.activeSlot = slot;
   UISystem.renderInventory();
 }
@@ -244,5 +246,14 @@ export function attachInput() {
     keys.clear();
     mouse.down = false;
   }, opt);
-  return () => ac.abort();
+  // ブラウザに止められた BGM を、次の操作で鳴らし直す
+  window.addEventListener('pointerup', () => { if (AudioSystem.bgm) AudioSystem.init(); }, opt);
+  document.addEventListener('visibilitychange', () => AudioSystem.setHidden(document.hidden), opt);
+  // 固定枠と全画面が切り替わったときも描画サイズを合わせる
+  const observer = new ResizeObserver(() => resizeCanvas());
+  observer.observe(canvas);
+  return () => {
+    observer.disconnect();
+    ac.abort();
+  };
 }

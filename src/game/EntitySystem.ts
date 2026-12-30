@@ -1,7 +1,9 @@
-import { BOSSES, ENEMIES, enemyPool } from '../data/enemies.ts';
+import { BOSSES, bossForFloor, bossStats } from '../data/bosses.ts';
+import { ENEMIES, pickEnemy } from '../data/enemies.ts';
 import { getPetDef } from '../data/pets.ts';
 import type { Drop, EnemyKind, Player, SkillFx } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
+import { createBossBrain } from './BossSystem.ts';
 import { rand, randInt } from './constants.ts';
 import { state } from './state.ts';
 import { UISystem } from './UISystem.ts';
@@ -35,6 +37,9 @@ export const EntitySystem = {
       poisonTimer: 0,
       resistTimer: 0,
       statusCd: 0,
+      bonusHp: 0,
+      bonusMp: 0,
+      leechBank: 0,
     };
   },
 
@@ -48,22 +53,19 @@ export const EntitySystem = {
     const def = getPetDef(state.equippedPetId);
     state.pet = {
       id: def.id,
-      role: def.role,
       x: p.x + 22,
       y: p.y + 12,
       r: 8,
-      speed: def.speed,
       atkCd: 0,
-      healCd: 0,
-      spinFx: 0,
+      facing: 0,
+      motion: null,
       path: [],
       pathCd: 0,
     };
   },
 
   spawnEnemy(x: number, y: number, floor: number, forceKind?: EnemyKind) {
-    const pool = enemyPool(Math.max(1, floor));
-    const kind = forceKind && ENEMIES[forceKind] ? forceKind : pool[randInt(0, pool.length - 1)];
+    const kind = forceKind && ENEMIES[forceKind] ? forceKind : pickEnemy(Math.max(1, floor));
 
     const { hp: baseHp, atk, name: _name, desc: _desc, ...base } = ENEMIES[kind];
     const hp = Math.round(baseHp * (1 + (floor - 1) * 0.32));
@@ -87,7 +89,6 @@ export const EntitySystem = {
       burnTimer: 0,
       poisonTimer: 0,
       statusCd: 0,
-      hidden: kind === 'mimic',
       vx: 0,
       vy: 0,
       path: [],
@@ -96,20 +97,26 @@ export const EntitySystem = {
   },
 
   spawnBoss(x: number, y: number, floor: number, isMajor: boolean) {
-    const { title, hp: baseHp, atk, name: _name, desc: _desc, ...base } = isMajor ? BOSSES.major : BOSSES.mid;
-    const hp = Math.round(baseHp * (1 + (floor - 1) * 0.35));
+    const kind = bossForFloor(floor);
+    const def = BOSSES[kind];
+    const { hp, atk } = bossStats(kind, floor);
     state.enemies.push({
-      ...base,
       id: this.nextEnemyId++,
-      kind: isMajor ? 'majorBoss' : 'midBoss',
+      kind,
+      boss: createBossBrain(kind),
       isBoss: true,
       isMajor,
-      bossTitle: `${title} Lv.${floor}`,
+      bossTitle: def.name,
       x,
       y,
       hp,
       maxHp: hp,
-      atk: Math.round(atk * (1 + (floor - 1) * 0.18)),
+      atk,
+      speed: def.speed,
+      r: def.r,
+      color: def.color,
+      exp: isMajor ? 180 : 95,
+      gold: isMajor ? 120 : 60,
       shootCd: 1.5,
       dashCd: 3.2,
       hitFlash: 0,
@@ -118,7 +125,6 @@ export const EntitySystem = {
       burnTimer: 0,
       poisonTimer: 0,
       statusCd: 0,
-      hidden: false,
       vx: 0,
       vy: 0,
       path: [],
@@ -159,8 +165,8 @@ export const EntitySystem = {
     }
   },
 
-  addFx(kind: SkillFx['kind'], x: number, y: number, ang: number, color: string, radius: number, life: number, tool?: SkillFx['tool']) {
-    state.skillFx.push({ kind, x, y, ang, color, radius, life, maxLife: life, tool });
+  addFx(kind: SkillFx['kind'], x: number, y: number, ang: number, color: string, radius: number, life: number, extra: Partial<SkillFx> = {}) {
+    state.skillFx.push({ kind, x, y, ang, color, radius, life, maxLife: life, seed: Math.random() * 100, ...extra });
   },
 
   addText(x: number, y: number, text: string, color = '#ffffff', size = 12) {
@@ -176,7 +182,7 @@ export const EntitySystem = {
       p.nextExp = Math.round(p.nextExp * 1.38 + 15);
       p.maxHp += 16;
       p.maxMp += 8;
-      AudioSystem.levelUp();
+      AudioSystem.play('levelUp');
       this.addText(p.x, p.y - 26, `RANK UP! ${p.level}`, '#a3e635', 15);
       UISystem.toast(`RANK ${p.level} に到達`, 'text-lime-300');
     }

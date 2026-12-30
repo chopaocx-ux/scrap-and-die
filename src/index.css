@@ -24,6 +24,28 @@ body {
 button {
   cursor: pointer;
 }
+/* PCの固定表示枠と、その外側の背景 */
+.game-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at center, rgba(63, 29, 29, 0.45), transparent 70%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 4px),
+    #0a0708;
+}
+.game-bezel {
+  position: relative;
+  flex: none;
+  background: #060608;
+  box-shadow:
+    0 0 0 2px #7f1d1d,
+    0 0 0 6px #18181b,
+    0 0 0 8px #52525b,
+    0 12px 40px 8px rgba(0, 0, 0, 0.85);
+}
 canvas {
   display: block;
   image-rendering: pixelated;
@@ -94,3 +116,40 @@ canvas {
 }
 .unique-glow { animation: pulse-gold 1.4s infinite; }
 .legend-glow { animation: pulse-legend 1.1s infinite; }
+.volume-slider {
+  --fill: 50%;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 32px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+.volume-slider::-webkit-slider-runnable-track {
+  height: 10px;
+  border: 1px solid #52525b;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #facc15 var(--fill), #27272a var(--fill));
+}
+.volume-slider::-moz-range-track {
+  height: 8px;
+  border: 1px solid #52525b;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #facc15 var(--fill), #27272a var(--fill));
+}
+.volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 22px;
+  margin-top: -7px;
+  border: 2px solid #09090b;
+  border-radius: 3px;
+  background: #f4f4f5;
+}
+.volume-slider::-moz-range-thumb {
+  width: 10px;
+  height: 18px;
+  border: 2px solid #09090b;
+  border-radius: 3px;
+  background: #f4f4f5;
+}

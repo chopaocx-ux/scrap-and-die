@@ -1,123 +1,104 @@
-import { getPetDef } from '../data/pets.ts';
-import type { Enemy } from '../types/index.ts';
+import { PET_COOLDOWN, PET_SPEED } from '../data/pets.ts';
+import type { Enemy, EnemyKind, EnemyShot, Pet, Weapon } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
+import { bossStunned, updateBoss } from './BossSystem.ts';
 import { CombatSystem } from './CombatSystem.ts';
 import { FLOOR_TEST, dist, rand } from './constants.ts';
+import { cancelMove, onTouch, updateMove } from './EnemyMoves.ts';
 import { EntitySystem } from './EntitySystem.ts';
 import { Pathfinding } from './Pathfinding.ts';
+import { firePetSkill } from './SkillSystem.ts';
 import { state } from './state.ts';
+
+/** ペットが相手にする敵の、プレイヤーからの距離 */
+const PET_LEASH = 260;
+
+/** プレイヤーの近くで、壁に埋まらない位置 */
+function besidePlayer() {
+  const p = state.player;
+  const x = p.x + rand(-18, 18);
+  const y = p.y + rand(-18, 18);
+  const free = [[-9, -9], [9, -9], [-9, 9], [9, 9]].every(([dx, dy]) => !Pathfinding.isSolid(x + dx, y + dy));
+  return free && Pathfinding.hasLineOfSight(p.x, p.y, x, y, 2) ? { x, y } : { x: p.x, y: p.y };
+}
+
+function pickTarget(pet: Pet, w: Weapon) {
+  const p = state.player;
+  const leash = Math.max(PET_LEASH, Math.min(320, w.range));
+  let best: Enemy | null = null;
+  let score = Infinity;
+  for (const e of state.enemies) {
+    if (e.hp <= 0 || !Pathfinding.isTileExplored(e.x, e.y)) continue;
+    if (dist(p.x, p.y, e.x, e.y) - e.r > leash) continue;
+    const sees = Pathfinding.hasLineOfSight(pet.x, pet.y, e.x, e.y, 3);
+    // 壁越しの敵は後回しにする
+    const s = dist(pet.x, pet.y, e.x, e.y) - e.r + (sees ? 0 : 200);
+    if (s < score) { score = s; best = e; }
+  }
+  return best;
+}
 
 export function updatePet(dt: number) {
   const p = state.player;
-  if (state.pet) {
-    const pet = state.pet;
-    const def = getPetDef(pet.id);
-    const petLv = state.petLevels[pet.id] || 1;
-    const power = Math.round((def.atk + p.level * 2) * (1 + (petLv - 1) * 0.25));
-    pet.atkCd = Math.max(0, pet.atkCd - dt);
-    pet.healCd = Math.max(0, pet.healCd - dt);
-    pet.spinFx = Math.max(0, pet.spinFx - dt);
+  const pet = state.pet;
+  if (!pet) return;
+  pet.atkCd = Math.max(0, pet.atkCd - dt);
+  if (pet.motion) {
+    pet.motion.life -= dt;
+    if (pet.motion.life <= 0) pet.motion = null;
+  }
 
-    if (pet.role === 'support') {
-      for (const d of state.drops) {
-        if ((d.kind === 'coin' || d.kind === 'orb') && dist(pet.x, pet.y, d.x, d.y) < 175) {
-          const ang = Math.atan2(p.y - d.y, p.x - d.x);
-          d.x += Math.cos(ang) * 260 * dt;
-          d.y += Math.sin(ang) * 260 * dt;
-        }
-      }
-      if (p.hp < p.maxHp * 0.85 && pet.healCd <= 0) {
-        const heal = 10 + petLv * 4 + p.level * 2;
-        p.hp = Math.min(p.maxHp, p.hp + heal);
-        pet.healCd = def.cd;
-        EntitySystem.addText(p.x, p.y - 18, `+${heal} HP`, '#34d399', 11);
+  if (dist(p.x, p.y, pet.x, pet.y) > 420 || Pathfinding.isSolid(pet.x, pet.y)) {
+    Object.assign(pet, besidePlayer(), { path: [], pathCd: 0 });
+    EntitySystem.spawnDebris(pet.x, pet.y, 5, ['#38bdf8', '#facc15'], false);
+  }
+
+  const ox = pet.x;
+  const oy = pet.y;
+  const held = state.petSlot[0];
+  const w = held?.category === 'weapon' ? held : null;
+  const target = w ? pickTarget(pet, w) : null;
+
+  if (w && target) {
+    const d = dist(pet.x, pet.y, target.x, target.y);
+    const ang = Math.atan2(target.y - pet.y, target.x - pet.x);
+    const sees = Pathfinding.hasLineOfSight(pet.x, pet.y, target.x, target.y, 3);
+    const far = w.range >= 160;
+    // 散弾や扇は近めから撃つ
+    const spread = (w.count || 1) > 1 && w.style === 'shot';
+    const keep = far ? Math.min(w.range * (spread ? 0.5 : 0.7), 190) + target.r : w.range * 0.55 + target.r * 0.5;
+    const reach = w.range * 0.9 + target.r;
+    pet.facing = ang;
+    if (!sees || d > keep) Pathfinding.moveSmart(pet, target.x, target.y, PET_SPEED * (pet.motion ? 0.5 : 1), dt);
+
+    if (pet.atkCd <= 0 && sees && d <= reach) {
+      // 砲台が働いている間は置き直さない
+      const busy = w.type === 'turret' && state.fields.some(f => f.kind === 'turret' && f.cast.pet && f.dur - f.t > 0.5 && dist(f.x, f.y, target.x, target.y) < f.r);
+      if (!busy) {
+        pet.atkCd = PET_COOLDOWN;
+        firePetSkill(w, ang, d);
       }
     }
-
-    if (dist(p.x, p.y, pet.x, pet.y) > 420) {
-      pet.x = p.x + rand(-18, 18);
-      pet.y = p.y + rand(-18, 18);
-      pet.path = [];
-      EntitySystem.spawnDebris(pet.x, pet.y, 5, ['#38bdf8', '#facc15'], false);
-    }
-
-    let nearest: Enemy | null = null;
-    let nd = pet.role === 'ranged' ? 240 : 210;
-    for (const e of state.enemies) {
-      if (!Pathfinding.isTileExplored(e.x, e.y)) continue;
-      const d = dist(pet.x, pet.y, e.x, e.y);
-      if (d < nd && (pet.role !== 'ranged' || Pathfinding.hasLineOfSight(pet.x, pet.y, e.x, e.y, 3))) {
-        nd = d;
-        nearest = e;
-      }
-    }
-
-    if (nearest && dist(p.x, p.y, pet.x, pet.y) < 260) {
-      const ang = Math.atan2(nearest.y - pet.y, nearest.x - pet.x);
-      if (pet.role === 'ranged') {
-        const dp = dist(pet.x, pet.y, p.x, p.y);
-        if (dp > 56) {
-          const pa = Math.atan2(p.y - pet.y, p.x - pet.x);
-          pet.x += Math.cos(pa) * pet.speed * dt;
-          pet.y += Math.sin(pa) * pet.speed * dt;
-        }
-        if (pet.atkCd <= 0) {
-          pet.atkCd = def.cd;
-          state.projectiles.push({
-            from: 'player',
-            kind: 'nailgun',
-            x: pet.x,
-            y: pet.y,
-            vx: Math.cos(ang) * 380,
-            vy: Math.sin(ang) * 380,
-            atk: power,
-            color: '#38bdf8',
-            r: 5,
-            pierce: 0,
-            life: 0.75,
-            maxLife: 0.75,
-            hitIds: new Set(),
-            rot: 0,
-          });
-        }
-      } else if (pet.role === 'spin') {
-        if (nd > 26) Pathfinding.moveSmart(pet, nearest.x, nearest.y, pet.speed, dt);
-        else if (pet.atkCd <= 0) {
-          pet.atkCd = def.cd;
-          pet.spinFx = 0.25;
-          AudioSystem.autoSlash();
-          for (const e of [...state.enemies]) {
-            if (dist(pet.x, pet.y, e.x, e.y) < 48 + e.r) {
-              CombatSystem.damageEnemy(e, power, Math.atan2(e.y - pet.y, e.x - pet.x), 95);
-            }
-          }
-        }
-      } else {
-        if (nd > 22) Pathfinding.moveSmart(pet, nearest.x, nearest.y, pet.speed, dt);
-        else if (pet.atkCd <= 0) {
-          pet.atkCd = pet.role === 'support' ? 0.9 : def.cd;
-          CombatSystem.damageEnemy(nearest, power, ang, 70);
-        }
-      }
-    } else {
-      const dp = dist(pet.x, pet.y, p.x, p.y);
-      if (dp > 40) {
-        if (pet.role === 'ranged') {
-          const ang = Math.atan2(p.y - pet.y, p.x - pet.x);
-          pet.x += Math.cos(ang) * pet.speed * dt;
-          pet.y += Math.sin(ang) * pet.speed * dt;
-        } else {
-          Pathfinding.moveSmart(pet, p.x, p.y, pet.speed, dt);
-        }
-      }
+  } else {
+    const dp = dist(pet.x, pet.y, p.x, p.y);
+    if (dp > 40) {
+      Pathfinding.moveSmart(pet, p.x, p.y, PET_SPEED * (dp > 120 ? 1.4 : 1), dt);
+      if (Math.hypot(pet.x - ox, pet.y - oy) > 0.1) pet.facing = Math.atan2(pet.y - oy, pet.x - ox);
     }
   }
+  pet.moving = Math.hypot(pet.x - ox, pet.y - oy) > 0.1;
 }
 
+const SHOT_LOOK: Partial<Record<EnemyKind, EnemyShot['look']>> = { sniper: 'ray', golem: 'spine', freezer: 'ink', walker: 'confetti' };
+
 function enemyShot(e: Enemy, ang: number, speed: number, color: string, life: number, poison = false) {
+  if (dist(e.x, e.y, state.player.x, state.player.y) < 420) AudioSystem.play('enemyShot');
   state.projectiles.push({
     from: 'enemy',
+    owner: e,
+    chill: e.kind === 'freezer',
     kind: 'enemyShot',
+    foe: SHOT_LOOK[e.kind as EnemyKind] ? { look: SHOT_LOOK[e.kind as EnemyKind]! } : undefined,
     x: e.x,
     y: e.y,
     vx: Math.cos(ang) * speed,
@@ -134,6 +115,28 @@ function enemyShot(e: Enemy, ang: number, speed: number, color: string, life: nu
   });
 }
 
+/** 混乱中は近くの仲間を襲う。いなければうろつく */
+function updateConfused(e: Enemy, spd: number, dt: number, planted: boolean) {
+  e.dashCd -= dt;
+  let target: Enemy | null = null;
+  let best = 220;
+  for (const o of state.enemies) {
+    if (o === e || o.hp <= 0) continue;
+    const d = dist(o.x, o.y, e.x, e.y);
+    if (d < best) { best = d; target = o; }
+  }
+  if (!target) {
+    const a = state.time * 1.5 + e.id;
+    chase(e, e.x + Math.cos(a) * 40, e.y + Math.sin(a) * 40, spd * 0.6, dt, planted);
+    return;
+  }
+  if (best > e.r + target.r + 6) chase(e, target.x, target.y, spd * 1.2, dt, planted);
+  else if (e.dashCd <= 0) {
+    e.dashCd = 0.7;
+    CombatSystem.damageEnemy(target, Math.round(e.atk * 1.5), Math.atan2(target.y - e.y, target.x - e.x), 100);
+  }
+}
+
 function chase(e: Enemy, tx: number, ty: number, speed: number, dt: number, planted: boolean) {
   if (planted) return;
   Pathfinding.moveSmart(e, tx, ty, speed, dt);
@@ -148,6 +151,9 @@ export function updateEnemies(dt: number) {
     e.burnTimer = Math.max(0, e.burnTimer - dt);
     e.poisonTimer = Math.max(0, e.poisonTimer - dt);
     e.statusCd = Math.max(0, e.statusCd - dt);
+    if (e.confuseTimer) e.confuseTimer = Math.max(0, e.confuseTimer - dt);
+    if (e.sunderTimer) e.sunderTimer = Math.max(0, e.sunderTimer - dt);
+    if (e.dotPower && e.burnTimer <= 0 && e.poisonTimer <= 0) e.dotPower = 1;
     e.vx *= Math.pow(0.05, dt);
     e.vy *= Math.pow(0.05, dt);
     const planted = state.floor === FLOOR_TEST;
@@ -158,42 +164,34 @@ export function updateEnemies(dt: number) {
 
     if (e.statusCd <= 0 && (e.burnTimer > 0 || e.poisonTimer > 0) && e.hp > 0) {
       e.statusCd = 0.5;
-      const tick = Math.max(1, Math.round(e.maxHp * (e.poisonTimer > 0 ? 0.035 : 0.028)));
-      CombatSystem.damageEnemy(e, tick);
+      // ボスはHPが多いので割合を抑える
+      const rate = (e.poisonTimer > 0 ? 0.035 : 0.028) * (e.isBoss ? 0.1 : 1);
+      const tick = Math.max(1, Math.round(e.maxHp * rate * (e.dotPower ?? 1)));
+      CombatSystem.damageEnemy(e, tick, 0, 90, 1, true);
       if (e.hp <= 0) continue;
     }
 
+    if (e.boss) {
+      if (Pathfinding.isTileExplored(e.x, e.y) && !bossStunned(e, dt)) updateBoss(e, dt);
+      continue;
+    }
+    if (e.stunTimer > 0 || e.confuseTimer) cancelMove(e);
     if (e.stunTimer > 0) continue;
     if (!Pathfinding.isTileExplored(e.x, e.y)) continue;
 
     const d = dist(e.x, e.y, p.x, p.y);
-    if (e.hidden) {
-      if (d < 78) CombatSystem.revealMimic(e);
-      continue;
-    }
 
     const slow = e.slowTimer > 0 ? 0.55 : 1;
     const spd = e.speed * slow;
-    if (d < (e.isBoss ? 480 : 320)) {
+    if (e.confuseTimer) {
+      updateConfused(e, spd, dt, planted);
+      continue;
+    }
+    if (d < 320 || (e.act && e.act.phase !== 'idle')) {
       const ang = Math.atan2(p.y - e.y, p.x - e.x);
 
-      if (e.isBoss) {
-        chase(e, p.x, p.y, spd, dt, planted);
-        e.shootCd -= dt;
-        e.dashCd -= dt;
-        if (e.dashCd <= 0) {
-          e.dashCd = e.isMajor ? 2.6 : 3.2;
-          e.vx += Math.cos(ang) * 340;
-          e.vy += Math.sin(ang) * 340;
-          AudioSystem.throwWhoosh();
-        }
-        if (e.shootCd <= 0) {
-          e.shootCd = e.isMajor ? 1.5 : 1.9;
-          const shots = e.isMajor ? 5 : 3;
-          for (let s = 0; s < shots; s++) {
-            enemyShot(e, ang + (s - (shots - 1) / 2) * 0.24, 235, e.isMajor ? '#f43f5e' : '#facc15', 1.8);
-          }
-        }
+      if (updateMove(e, d, ang, spd, dt, planted)) {
+        // 固有の動きは EnemyMoves が受け持つ
       } else if (e.kind === 'welder' || e.kind === 'spitter') {
         if (d > 150) chase(e, p.x, p.y, spd, dt, planted);
         else if (d < 100) chase(e, e.x - Math.cos(ang) * 40, e.y - Math.sin(ang) * 40, spd, dt, planted);
@@ -227,6 +225,39 @@ export function updateEnemies(dt: number) {
           e.vx += Math.cos(ang) * 220;
           e.vy += Math.sin(ang) * 220;
         }
+      } else if (e.kind === 'crawler') {
+        const side = Math.sin(state.time * 7 + e.id) * (d > 60 ? 50 : 0);
+        chase(e, p.x + Math.cos(ang + Math.PI / 2) * side, p.y + Math.sin(ang + Math.PI / 2) * side, spd, dt, planted);
+      } else if (e.kind === 'golem') {
+        chase(e, p.x, p.y, spd, dt, planted);
+        e.shootCd -= dt;
+        if (e.shootCd <= 0 && d < 170) {
+          e.shootCd = rand(2.6, 3.4);
+          for (let i = 0; i < 8; i++) enemyShot(e, ang + (i * Math.PI) / 4, 150, '#fde68a', 1.2);
+          EntitySystem.addFx('ring', e.x, e.y, 0, '#fde68a', 30, 0.3);
+        }
+      } else if (e.kind === 'freezer') {
+        if (d > 170) chase(e, p.x, p.y, spd, dt, planted);
+        else if (d < 110) chase(e, e.x - Math.cos(ang) * 40, e.y - Math.sin(ang) * 40, spd, dt, planted);
+        e.shootCd -= dt;
+        if (e.shootCd <= 0 && Pathfinding.hasLineOfSight(e.x, e.y, p.x, p.y, 4)) {
+          e.shootCd = rand(2, 2.8);
+          for (const o of [-0.28, 0, 0.28]) enemyShot(e, ang + o, 190, '#a5b4fc', 1.6);
+        }
+      } else if (e.kind === 'walker') {
+        if (d > 90) chase(e, p.x, p.y, spd, dt, planted);
+        e.shootCd -= dt;
+        if (e.shootCd <= 0 && d < 260 && Pathfinding.hasLineOfSight(e.x, e.y, p.x, p.y, 4)) {
+          e.shootCd = rand(2.2, 3);
+          for (let i = 0; i < 3; i++) {
+            state.burstQueue.push({
+              delay: i * 0.14,
+              run: () => {
+                if (e.hp > 0 && e.stunTimer <= 0 && !e.confuseTimer) enemyShot(e, Math.atan2(p.y - e.y, p.x - e.x), 280, '#f87171', 1.3);
+              },
+            });
+          }
+        }
       } else if (e.kind === 'bomber') {
         chase(e, p.x, p.y, spd, dt, planted);
         if (d < 26) {
@@ -239,6 +270,10 @@ export function updateEnemies(dt: number) {
       }
     }
 
-    if (!e.hidden && d < e.r + p.r) CombatSystem.damagePlayer(e.atk);
+    if (d < e.r + p.r && !(e.kind === 'lockerMimic' && e.act?.phase === 'recover')) {
+      const before = p.hp;
+      CombatSystem.damagePlayer(e.atk, e);
+      if (p.hp < before && p.hp > 0) onTouch(e);
+    }
   }
 }

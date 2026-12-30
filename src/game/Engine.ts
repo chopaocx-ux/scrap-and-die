@@ -1,34 +1,42 @@
-import { getPetDef } from '../data/pets.ts';
 import { useGameStore } from '../store/useGameStore.ts';
-import { floorTitle } from '../data/floors.ts';
+import { bgmForFloor, bossBgm } from '../data/bgm.ts';
+import { floorTitle, startFloors } from '../data/floors.ts';
+import type { VolumeKind } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
+import { bossHit, steerBossShot, updateBossZones } from './BossSystem.ts';
 import { noteHeldItems } from './Codex.ts';
 import { CombatSystem } from './CombatSystem.ts';
 import { BAG_SIZE, FLOOR_TEST, TILE, TILE_RETURN, TILE_STAIRS, dist } from './constants.ts';
 import { DecalLayer } from './DecalLayer.ts';
 import { DungeonGen } from './DungeonGen.ts';
+import { hitEnemyShot, steerEnemyShot } from './EnemyMoves.ts';
 import { updateEnemies, updatePet } from './EntityAI.ts';
 import { EntitySystem } from './EntitySystem.ts';
+import { updateHubSecret } from './HubSecret.ts';
 import { attachInput, getMove } from './InputManager.ts';
 import { ItemFactory } from './ItemFactory.ts';
+import { mpRegenMult, speedMult, statusMult, updatePassives } from './ModSystem.ts';
 import { Pathfinding } from './Pathfinding.ts';
 import { draw } from './RenderSystem.ts';
-import { loadSave } from './save.ts';
+import { clampVolume, loadSave, loadVolume, writeVolume } from './save.ts';
+import { updateFields, updateShot } from './SkillSystem.ts';
 import { dragState, mouse, state } from './state.ts';
 import { UISystem } from './UISystem.ts';
 import { canvas, centerCamera, refreshMouseWorld, setCanvas, zoom } from './view.ts';
 
 export function startGame() {
   AudioSystem.init();
+  AudioSystem.play('uiClick');
   Object.assign(state, { floor: 0, maxFloor: 0, kills: 0, totalGold: 0, stairsCd: 0.8, activeSlot: 0 });
 
   state.hotbar = [
-    ItemFactory.createWeapon(1, 'wrench', 'common'),
-    ItemFactory.createWeapon(1, 'nailgun', 'common'),
+    ItemFactory.createWeapon(1, 'pipe', 'common'),
+    null,
     null,
     null,
   ];
   state.bag = Array(BAG_SIZE).fill(null);
+  state.petSlot = [null];
   state.bag[0] = ItemFactory.createFood(1, 'canned');
   state.bag[1] = ItemFactory.createFood(1, 'energy');
   state.bag[2] = ItemFactory.createFood(1, 'ramen');
@@ -40,9 +48,11 @@ export function startGame() {
 
   UISystem.closeAllModals();
   UISystem.setMode('play');
+  syncBgm();
   noteHeldItems();
   UISystem.renderInventory();
-  UISystem.toast('上のリフトから1Fへ');
+  const lift = state.clearedBoss > 0 ? '上のリフトで行き先を選ぶ' : '上のリフトから1Fへ';
+  UISystem.toast(state.pet ? `${lift}。余った工具はペットに持たせられる` : lift);
 }
 
 export function enterFloor(targetFloor: number) {
@@ -57,36 +67,65 @@ export function enterFloor(targetFloor: number) {
   state.player.y = pos.y;
   Pathfinding.revealCurrentZone();
 
-  if (state.pet) Object.assign(state.pet, { x: pos.x + 22, y: pos.y + 12, path: [], pathCd: 0 });
+  if (state.pet) Object.assign(state.pet, { x: pos.x + 22, y: pos.y + 12, path: [], pathCd: 0, atkCd: 0, motion: null });
   centerCamera();
   UISystem.renderInventory();
+  const bossTrack = bossBgm(targetFloor);
+  if (bossTrack) AudioSystem.preloadBgm(bossTrack);
+  syncBgm();
 
-  if (targetFloor === 0) UISystem.toast('0F: WAITING ROOM へ帰還した', 'text-yellow-300 font-bold');
+  if (targetFloor === 0) UISystem.toast(`${floorTitle(0)} へ帰還した`, 'text-yellow-300 font-bold');
   else if (targetFloor === FLOOR_TEST) UISystem.toast('テストルーム。工具棚で持ち替えて試せる', 'text-cyan-300 font-bold');
   else if (targetFloor % 10 === 0) UISystem.toast(`⚠ ${targetFloor}F: 大ボス専用アリーナ。鉄扉を破って挑め`, 'text-rose-400 font-bold');
   else if (targetFloor % 5 === 0) UISystem.toast(`⚠ ${targetFloor}F: 中ボス専用アリーナ。準備を整えて突入せよ`, 'text-amber-300 font-bold');
   else UISystem.toast(`${floorTitle(targetFloor)} に到達`, 'text-yellow-300 font-bold');
 }
 
+/** 今いる階とボス戦の有無に合わせて曲を選ぶ */
+function syncBgm() {
+  if (state.mode !== 'play') return;
+  const fighting = state.enemies.some(e => e.isBoss && Pathfinding.isTileExplored(e.x, e.y));
+  AudioSystem.playBgm(bgmForFloor(state.floor, fighting));
+}
+
+/** 拠点のリフトで行き先を選ぶ */
+export function selectStartFloor(floor: number) {
+  if (state.floor !== 0 || state.modalOpen !== 'floor' || state.floorTarget <= 0) return;
+  if (!startFloors(state.clearedBoss).includes(floor)) return;
+  AudioSystem.play('tick');
+  UISystem.setFloorTarget(floor);
+}
+
 export function confirmFloorMove() {
-  UISystem.closeAllModals();
+  UISystem.closeAllModals(true);
+  AudioSystem.play('lift');
   enterFloor(state.floorTarget);
 }
 
 export function quitToTitle() {
   UISystem.closeAllModals();
   UISystem.setMode('title');
+  AudioSystem.playBgm(null);
 }
 
-export function toggleSound() {
-  AudioSystem.enabled = !AudioSystem.enabled;
-  useGameStore.setState({ soundOn: AudioSystem.enabled });
+export function setVolume(kind: VolumeKind, value: number) {
+  const volume = { ...AudioSystem.volume, [kind]: clampVolume(value) };
+  AudioSystem.init();
+  AudioSystem.setVolume(volume);
+  UISystem.setVolume(volume);
+  writeVolume(volume);
+  if (kind === 'se') AudioSystem.previewSe();
+}
+
+export function openSoundFromHud() {
+  if (state.mode === 'play' && !state.modalOpen) UISystem.openModal('sound');
 }
 
 export function openPetFromHud() {
   if (state.mode !== 'play' || state.modalOpen) return;
-  if (state.floor === 0) UISystem.openModal('pet');
-  else UISystem.toast(state.equippedPetId ? `${getPetDef(state.equippedPetId).name}が同行中。変更は0Fでできます` : 'ペットは連れていない。変更は0Fでできます', 'text-fuchsia-300');
+  // 探索中は工具の持ち替えだけできる
+  if (state.floor === 0 || state.pet) UISystem.openModal('pet');
+  else UISystem.toast('ペットは連れていない。変更は0Fでできます', 'text-fuchsia-300');
 }
 
 export function update(dt: number) {
@@ -101,15 +140,17 @@ export function update(dt: number) {
   p.invuln = Math.max(0, p.invuln - dt);
   p.speedBuff = Math.max(0, p.speedBuff - dt);
   p.atkBuff = Math.max(0, p.atkBuff - dt);
-  p.slowTimer = Math.max(0, p.slowTimer - dt);
-  p.stunTimer = Math.max(0, p.stunTimer - dt);
-  p.burnTimer = Math.max(0, p.burnTimer - dt);
-  p.poisonTimer = Math.max(0, p.poisonTimer - dt);
+  updatePassives(dt);
+  const sdt = dt * statusMult();
+  p.slowTimer = Math.max(0, p.slowTimer - sdt);
+  p.stunTimer = Math.max(0, p.stunTimer - sdt);
+  p.burnTimer = Math.max(0, p.burnTimer - sdt);
+  p.poisonTimer = Math.max(0, p.poisonTimer - sdt);
   p.resistTimer = Math.max(0, p.resistTimer - dt);
   p.statusCd = Math.max(0, p.statusCd - dt);
   if (p.statusCd <= 0 && (p.burnTimer > 0 || (p.poisonTimer > 0 && p.resistTimer <= 0))) {
     p.statusCd = 0.5;
-    CombatSystem.damagePlayer(Math.max(1, Math.round(p.maxHp * 0.03)));
+    CombatSystem.damagePlayer(Math.max(1, Math.round(p.maxHp * 0.03)), undefined, true);
     if (state.mode !== 'play') return;
   }
 
@@ -118,7 +159,7 @@ export function update(dt: number) {
     if (tr.armed && dist(p.x, p.y, tr.x, tr.y) < 16) CombatSystem.triggerTrap(tr);
   }
 
-  const mpRegen = p.speedBuff > 0 ? 46 : 25;
+  const mpRegen = (p.speedBuff > 0 ? 46 : 25) * mpRegenMult();
   p.mp = Math.min(p.maxMp, p.mp + mpRegen * dt);
 
   for (const w of state.hotbar) {
@@ -127,43 +168,44 @@ export function update(dt: number) {
 
   const { x: mx, y: my } = getMove();
   state.moving = p.stunTimer <= 0 && (mx !== 0 || my !== 0);
+  const fromX = p.x;
+  const fromY = p.y;
   if (state.moving) {
     if (state.touch) p.facing = Math.atan2(my, mx);
     const len = Math.hypot(mx, my);
     const slowed = p.slowTimer > 0 ? 0.55 : 1;
-    const curSpeed = (p.speedBuff > 0 ? p.speed * 1.32 : p.speed) * slowed;
+    const curSpeed = (p.speedBuff > 0 ? p.speed * 1.32 : p.speed) * slowed * speedMult();
     Pathfinding.moveWithCollision(p, (mx / len) * curSpeed * dt, (my / len) * curSpeed * dt, true);
     if (state.floor > 0) Pathfinding.revealCurrentZone();
   }
+  if (dt > 0) state.playerVel = { x: (p.x - fromX) / dt, y: (p.y - fromY) / dt };
 
   if (state.floor <= 0) {
     for (const f of state.hubFacilities) {
       if (f.type === 'campfire') {
         f.healCd = Math.max(0, (f.healCd || 0) - dt);
-        if (dist(p.x, p.y, f.x, f.y) < 64 && f.healCd <= 0 && (p.hp < p.maxHp || p.mp < p.maxMp)) {
+        if (dist(p.x, p.y, f.x, f.y) < (f.half ? 84 : 64) && f.healCd <= 0 && (p.hp < p.maxHp || p.mp < p.maxMp)) {
           p.hp = p.maxHp;
           p.mp = p.maxMp;
           f.healCd = 1.5;
-          AudioSystem.pickup();
+          AudioSystem.play('heal');
           EntitySystem.addText(p.x, p.y - 20, 'FULL RECOVER!', '#34d399', 13);
         }
       }
     }
   }
 
+  updateHubSecret(dt);
   CombatSystem.tryAutoAttack();
   if (mouse.down && !dragState.active) CombatSystem.castWeaponSkill(true);
-  for (let i = state.burstQueue.length - 1; i >= 0; i--) {
-    const bq = state.burstQueue[i];
+  const queue = state.burstQueue;
+  state.burstQueue = [];
+  for (const bq of queue) {
     bq.delay -= dt;
-    if (bq.delay <= 0) {
-      if (bq.slash) CombatSystem.resolveSlash(bq.weapon, bq.ang, bq.slash.index, bq.slash.total, bq.slash.dmg);
-      else if (bq.tick) CombatSystem.resolveTick(bq.weapon, bq.ang, bq.tick.kind, bq.tick.index, bq.tick.total, bq.tick.dmg);
-      else if (bq.smash) CombatSystem.resolveSmash(bq.weapon, bq.ang, bq.smash.dmg);
-      else CombatSystem.fireWeaponVolley(bq.weapon, bq.ang);
-      state.burstQueue.splice(i, 1);
-    }
+    if (bq.delay <= 0) bq.run();
+    else state.burstQueue.push(bq);
   }
+  updateFields(dt);
 
   if (state.stairsCd <= 0) {
     const tx = Math.floor(p.x / TILE);
@@ -171,6 +213,7 @@ export function update(dt: number) {
     const tile = state.map[ty] && state.map[ty][tx];
     if (tile === TILE_STAIRS) {
       if (state.enemies.some(e => e.isBoss)) {
+        AudioSystem.play('uiError');
         UISystem.toast('ボスを倒すまでリフトは動きません', 'text-rose-400');
         state.stairsCd = 1.2;
       } else {
@@ -193,6 +236,7 @@ export function update(dt: number) {
 
   updatePet(dt);
   updateEnemies(dt);
+  updateBossZones(dt);
   updateProjectiles(dt);
   updateDrops(dt);
   updateEffects(dt);
@@ -203,21 +247,25 @@ export function update(dt: number) {
   state.camera.y += (targetCamY - state.camera.y) * Math.min(1, dt * 11);
   refreshMouseWorld();
   UISystem.updateHud();
+  syncBgm();
 }
 
 function updateProjectiles(dt: number) {
   const p = state.player;
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
     const pr = state.projectiles[i];
+    if (pr.shot) {
+      if (updateShot(pr, dt)) state.projectiles.splice(i, 1);
+      continue;
+    }
     pr.life -= dt;
     pr.rot += dt * 18;
 
-    if (pr.boomerang && pr.life < pr.maxLife * 0.45) {
-      const ang = Math.atan2(p.y - pr.y, p.x - pr.x);
-      pr.vx = Math.cos(ang) * 360;
-      pr.vy = Math.sin(ang) * 360;
+    if (pr.boss) steerBossShot(pr, dt);
+    if (pr.foe && steerEnemyShot(pr, dt)) {
+      state.projectiles.splice(i, 1);
+      continue;
     }
-
     pr.x += pr.vx * dt;
     pr.y += pr.vy * dt;
 
@@ -226,10 +274,9 @@ function updateProjectiles(dt: number) {
     if (Pathfinding.isSolid(pr.x, pr.y)) {
       const hitDoor = Pathfinding.getClosedDoorAtTile(Math.floor(pr.x / TILE), Math.floor(pr.y / TILE));
       if (hitDoor) {
-        AudioSystem.doorClank();
+        AudioSystem.play('clank');
         EntitySystem.spawnDebris(pr.x, pr.y, 4, ['#facc15', '#ffffff'], false);
       }
-      if (pr.explosive) CombatSystem.explode(pr.x, pr.y, 58, pr.atk, pr.from === 'player');
       if (pr.kind === 'thrown') {
         landed = true;
         pr.x -= pr.vx * dt * 2;
@@ -244,19 +291,12 @@ function updateProjectiles(dt: number) {
         if (pr.hitIds.has(e.id)) continue;
         if (dist(pr.x, pr.y, e.x, e.y) < pr.r + e.r) {
           pr.hitIds.add(e.id);
-          if (pr.explosive) {
-            CombatSystem.explode(pr.x, pr.y, 64, pr.atk, true);
-            remove = true;
-            break;
-          }
           if (pr.kind === 'thrown') {
             CombatSystem.resolveThrownImpact(pr, e);
             remove = true;
             break;
           }
-          CombatSystem.hitWeapon = pr.weapon ?? null;
           CombatSystem.damageEnemy(e, pr.atk, Math.atan2(pr.vy, pr.vx), 80);
-          CombatSystem.hitWeapon = null;
           if (pr.pierce > 0) pr.pierce -= 1;
           else { remove = true; break; }
         }
@@ -268,9 +308,6 @@ function updateProjectiles(dt: number) {
             if (pr.kind === 'thrown') {
               CombatSystem.resolveThrownImpact(pr, null);
               remove = true;
-            } else if (pr.explosive) {
-              CombatSystem.explode(pr.x, pr.y, 64, pr.atk, true);
-              remove = true;
             }
             break;
           }
@@ -279,16 +316,18 @@ function updateProjectiles(dt: number) {
     } else if (!remove && pr.from === 'enemy') {
       if (dist(pr.x, pr.y, p.x, p.y) < pr.r + p.r) {
         if (pr.poison && p.resistTimer <= 0) p.poisonTimer = Math.max(p.poisonTimer, 3.2);
-        CombatSystem.damagePlayer(pr.atk);
+        if (pr.chill && p.resistTimer <= 0) p.slowTimer = Math.max(p.slowTimer, 1.2);
+        if (pr.boss) bossHit(pr.atk, pr.boss.tier);
+        else if (pr.foe) hitEnemyShot(pr);
+        else CombatSystem.damagePlayer(pr.atk, pr.owner);
         remove = true;
       }
     }
 
     if (remove) {
       if (pr.kind === 'thrown' && pr.life <= 0 && !landed) CombatSystem.resolveThrownImpact(pr, null);
-      else if (pr.from === 'player' && pr.kind !== 'thrown' && !pr.explosive) {
-        const ang = Math.atan2(pr.vy, pr.vx);
-        EntitySystem.addFx(pr.kind === 'wrench' ? 'ring' : 'spark', pr.x, pr.y, ang, pr.color, pr.kind === 'saw' ? 16 : 11, 0.16);
+      else if (pr.from === 'player' && pr.kind !== 'thrown') {
+        EntitySystem.addFx('spark', pr.x, pr.y, Math.atan2(pr.vy, pr.vx), pr.color, 11, 0.16);
       }
       state.projectiles.splice(i, 1);
     }
@@ -331,13 +370,13 @@ function updateDrops(dt: number) {
           const val = d.item.value;
           p.gold += val;
           state.totalGold += val;
-          AudioSystem.coin();
+          AudioSystem.play('coin');
           EntitySystem.addText(p.x, p.y - 16, `+${val} SC`, '#fcd34d', 11);
           state.drops.splice(i, 1);
         } else if (p.hp < p.maxHp) {
           const heal = d.item.heal;
           p.hp = Math.min(p.maxHp, p.hp + heal);
-          AudioSystem.pickup();
+          AudioSystem.play('heal');
           EntitySystem.addText(p.x, p.y - 16, `+${heal} HP`, '#34d399', 11);
           state.drops.splice(i, 1);
         }
@@ -393,12 +432,16 @@ export function mountEngine(el: HTMLCanvasElement) {
     loadSave();
     useGameStore.setState({
       bestFloor: state.bestFloor,
+      clearedBoss: state.clearedBoss,
       seenEnemies: [...state.seenEnemies],
       seenWeapons: [...state.seenWeapons],
       seenCans: [...state.seenCans],
       ownedPets: [...state.ownedPets],
     });
   }
+  AudioSystem.setVolume(loadVolume());
+  UISystem.setVolume(AudioSystem.volume);
+  AudioSystem.preloadSe();
   const detach = attachInput();
   let raf = 0;
   let last = performance.now();
@@ -413,5 +456,6 @@ export function mountEngine(el: HTMLCanvasElement) {
   return () => {
     cancelAnimationFrame(raf);
     detach();
+    AudioSystem.playBgm(null);
   };
 }
