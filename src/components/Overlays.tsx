@@ -3,7 +3,7 @@ import { useGameStore } from '../store/useGameStore.ts';
 export function Toasts() {
   const toasts = useGameStore(s => s.toasts);
   return (
-    <div className="pointer-events-none absolute bottom-32 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-1 short:bottom-28" role="status">
+    <div className="pointer-events-none absolute bottom-32 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-1 short:bottom-24" role="status">
       {toasts.map(t => (
         <div key={t.id} className={`retro-panel rounded px-3 py-1 text-xs whitespace-nowrap sm:text-sm ${t.cls}`}>{t.msg}</div>
       ))}

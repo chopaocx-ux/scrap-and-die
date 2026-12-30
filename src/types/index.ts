@@ -1,10 +1,14 @@
 export type Rarity = 'common' | 'rare' | 'unique' | 'legend';
-export type WeaponType = 'wrench' | 'burner' | 'saw' | 'nailgun';
-export type CanType = 'canned' | 'energy' | 'ramen';
+export type WeaponType = 'wrench' | 'burner' | 'saw' | 'nailgun' | 'hammer' | 'drill' | 'chainsaw' | 'welder' | 'riveter' | 'grinder' | 'cutter' | 'sprayer' | 'stunner' | 'jack' | 'magnet' | 'sander';
+/** sweep=前方薙ぎ、slash=連続斬撃、shot=飛び道具、smash=叩きつけ、thrust=突き、grind=押し当て、cone=扇、spin=周囲回転 */
+export type SkillStyle = 'sweep' | 'slash' | 'shot' | 'smash' | 'thrust' | 'grind' | 'cone' | 'spin';
+export type CanType = 'canned' | 'energy' | 'ramen' | 'freeze' | 'rust';
 export type PetRole = 'melee' | 'ranged' | 'support' | 'spin';
-export type EnemyKind = 'scrapper' | 'welder' | 'heavy';
+export type EnemyKind = 'scrapper' | 'welder' | 'heavy' | 'drone' | 'spitter' | 'bomber' | 'sniper' | 'mimic';
+export type Element = 'none' | 'fire' | 'ice' | 'shock' | 'poison';
+export type TrapType = 'spike' | 'oil' | 'shock';
 export type SlotSource = 'hotbar' | 'bag' | 'storage';
-export type ModalKind = 'floor' | 'shop' | 'pet' | 'chest';
+export type ModalKind = 'floor' | 'shop' | 'pet' | 'chest' | 'menu' | 'rack' | 'codex';
 export type GameMode = 'title' | 'play' | 'gameover';
 
 export interface Point {
@@ -26,6 +30,8 @@ export interface WeaponSpec {
   explosive?: boolean;
   boomerang?: boolean;
   count?: number;
+  style: SkillStyle;
+  element?: Element;
   desc: string;
 }
 export interface WeaponTemplate extends WeaponSpec {
@@ -67,6 +73,17 @@ export interface Weapon extends ItemBase {
   boomerang: boolean;
   count: number;
   burst: number;
+  style: SkillStyle;
+  element: Element;
+  knock: number;
+  stun: number;
+  burn: number;
+  chill: number;
+  shock: number;
+  poison: number;
+  leech: number;
+  crit: number;
+  blast: number;
 }
 export interface Can extends ItemBase {
   category: 'consumable';
@@ -125,6 +142,12 @@ export interface Player extends Body {
   facing: number;
   speedBuff: number;
   atkBuff: number;
+  slowTimer: number;
+  stunTimer: number;
+  burnTimer: number;
+  poisonTimer: number;
+  resistTimer: number;
+  statusCd: number;
 }
 export interface Pet extends Mover {
   id: string;
@@ -151,8 +174,15 @@ export interface Enemy extends Body {
   dashCd: number;
   hitFlash: number;
   stunTimer: number;
+  slowTimer: number;
+  burnTimer: number;
+  poisonTimer: number;
+  statusCd: number;
+  hidden: boolean;
   vx: number;
   vy: number;
+  path: Point[];
+  pathCd: number;
 }
 
 export interface Projectile extends Body {
@@ -166,6 +196,8 @@ export interface Projectile extends Body {
   pierce: number;
   explosive?: boolean;
   boomerang?: boolean;
+  weapon?: Weapon;
+  poison?: boolean;
   life: number;
   maxLife: number;
   hitIds: Set<number>;
@@ -180,8 +212,9 @@ interface DropBase extends Point {
   bob: number;
 }
 export type CoinDrop = DropBase & { kind: 'coin'; item: { value: number } };
+export type OrbDrop = DropBase & { kind: 'orb'; item: { heal: number } };
 export type ItemDrop = DropBase & { kind: 'item'; item: Item };
-export type Drop = CoinDrop | ItemDrop;
+export type Drop = CoinDrop | OrbDrop | ItemDrop;
 
 export interface Tile {
   tx: number;
@@ -212,13 +245,20 @@ export interface Prop extends Point {
   hp: number;
   type: 'crate' | 'barrel';
 }
+export interface Trap extends Point {
+  type: TrapType;
+  armed: boolean;
+  cd: number;
+}
 export interface Chest extends Point {
   floor: number;
   isMajor: boolean;
   opened: boolean;
+  /** 通常階の廃ロッカー。ボス報酬の抽選はしない */
+  scrap?: boolean;
 }
 export interface HubFacility extends Point {
-  type: 'campfire' | 'vending' | 'locker' | 'petStation';
+  type: 'campfire' | 'vending' | 'locker' | 'petStation' | 'testGate' | 'rack';
   label: string;
   healCd?: number;
 }
@@ -247,6 +287,16 @@ export interface ShockZone extends Point {
   life: number;
   maxLife: number;
 }
+/** スキルの見た目だけ。当たり判定は持たない */
+export interface SkillFx extends Point {
+  kind: 'ring' | 'flash' | 'flame' | 'spark' | 'sweep' | 'cleave' | 'thrust' | 'grind' | 'cone' | 'spin';
+  ang: number;
+  color: string;
+  radius: number;
+  life: number;
+  maxLife: number;
+  tool?: WeaponType;
+}
 export interface FloatText extends Point {
   text: string;
   color: string;
@@ -258,6 +308,17 @@ export interface Burst {
   delay: number;
   weapon: Weapon;
   ang: number;
+  slash?: { index: number; total: number; dmg: number };
+  tick?: { kind: 'drill' | 'chainsaw' | 'grinder'; index: number; total: number; dmg: number };
+  smash?: { dmg: number };
+}
+
+export interface SkillMotion {
+  tool: WeaponType;
+  style: SkillStyle;
+  ang: number;
+  life: number;
+  maxLife: number;
 }
 
 /** ボス階の固定マップ。座標はすべてタイル単位 */

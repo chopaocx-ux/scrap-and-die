@@ -8,13 +8,22 @@ import { state } from './state.ts';
 
 const grid = (v: number) => Array.from({ length: MAP_H }, () => Array<number>(MAP_W).fill(v));
 
+/** 序盤は部屋を少なく大きく、深い階ほど部屋数と迷路寄りにする */
+function floorScale(floor: number) {
+  if (floor <= 4) return { cells: 5, minRoom: 8, maxRoom: 9, mega: 0, loops: 0, arch: ['standard', 'pillars4', 'standard'] };
+  if (floor <= 9) return { cells: 7, minRoom: 8, maxRoom: 10, mega: 1, loops: 1, arch: ['pillars4', 'centerBlock', 'partition', 'standard'] };
+  if (floor <= 14) return { cells: 8, minRoom: 8, maxRoom: 10, mega: 1, loops: 1, arch: ['partition', 'centerBlock', 'pillars4', 'lshape'] };
+  if (floor <= 19) return { cells: 9, minRoom: 7, maxRoom: 9, mega: 1, loops: 2, arch: ['partition', 'lshape', 'centerBlock', 'partition'] };
+  return { cells: 10, minRoom: 8, maxRoom: 10, mega: 2, loops: 2, arch: ['pillars4', 'centerBlock', 'lshape', 'partition', 'standard'] };
+}
+
 /** フロアの中身を空にする */
 function resetFloor() {
   DecalLayer.clear();
   Object.assign(state, {
     map: grid(TILE_VOID), zoneMap: grid(-1), floorStyleMap: grid(0), exploredZones: new Set<number>(),
-    rooms: [], doors: [], torches: [], hubFacilities: [], props: [], chests: [], enemies: [], projectiles: [],
-    drops: [], debris: [], slashes: [], shockZones: [], texts: [], burstQueue: [],
+    rooms: [], doors: [], torches: [], hubFacilities: [], props: [], traps: [], chests: [], enemies: [], projectiles: [],
+    drops: [], debris: [], slashes: [], shockZones: [], skillFx: [], skillMotion: null, texts: [], burstQueue: [], waveCd: 0,
   });
 }
 
@@ -67,7 +76,8 @@ export const DungeonGen = {
       { type: 'campfire', x: (rx + 3) * TILE + 16, y: cy * TILE + 16, label: '焚き火（HP・ST回復）', healCd: 0 },
       { type: 'vending', x: (rx + rw - 4) * TILE + 16, y: cy * TILE + 16, label: '自販機' },
       { type: 'locker', x: (cx - 3) * TILE + 16, y: (ry + rh - 2) * TILE + 16, label: '保管ロッカー' },
-      { type: 'petStation', x: (cx + 3) * TILE + 16, y: (ry + rh - 2) * TILE + 16, label: 'ペットカプセル' }
+      { type: 'petStation', x: (cx + 3) * TILE + 16, y: (ry + rh - 2) * TILE + 16, label: 'ペットカプセル' },
+      { type: 'testGate', x: (rx + 2) * TILE + 16, y: (ry + 2) * TILE + 16, label: 'テストルーム' }
     );
 
     state.props.push(
@@ -84,6 +94,92 @@ export const DungeonGen = {
     ];
 
     return { x: cx * TILE + 16, y: cy * TILE + 16 };
+  },
+
+  spawnTestEnemies() {
+    const spots = state.rooms[0];
+    if (!spots) return;
+    const kinds = ['scrapper', 'welder', 'heavy', 'drone', 'spitter', 'bomber', 'sniper', 'mimic'] as const;
+    const pts = [
+      [spots.cx + 3, spots.cy - 2],
+      [spots.cx + 4, spots.cy + 1],
+      [spots.cx + 2, spots.cy + 3],
+      [spots.cx - 3, spots.cy + 2],
+      [spots.cx + 5, spots.cy - 1],
+      [spots.cx - 4, spots.cy - 1],
+      [spots.cx - 2, spots.cy + 3],
+      [spots.cx + 1, spots.cy - 3],
+    ];
+    pts.forEach(([tx, ty], i) => EntitySystem.spawnEnemy(tx * TILE + 16, ty * TILE + 16, 1, kinds[i]));
+  },
+
+  /** 工具と敵を試す試験場。進行用の階ではない */
+  generateTestRoom(): Point {
+    resetFloor();
+    state.exploredZones.add(0);
+
+    const rw = 18;
+    const rh = 14;
+    const rx = Math.floor((MAP_W - rw) / 2);
+    const ry = Math.floor((MAP_H - rh) / 2);
+    const cx = Math.floor(rx + rw / 2);
+    const cy = Math.floor(ry + rh / 2);
+
+    for (let y = ry; y < ry + rh; y++) {
+      for (let x = rx; x < rx + rw; x++) {
+        state.map[y][x] = TILE_FLOOR;
+        state.zoneMap[y][x] = 0;
+        state.floorStyleMap[y][x] = (x === rx || x === rx + rw - 1 || y === ry || y === ry + rh - 1) ? 2 : 1;
+      }
+    }
+
+    // 鉄扉の向こうに小さな確認用の部屋を付ける
+    const sideX = rx + rw;
+    for (let y = cy - 2; y <= cy + 2; y++) {
+      for (let x = sideX + 1; x <= sideX + 5; x++) {
+        state.map[y][x] = TILE_FLOOR;
+        state.zoneMap[y][x] = 1;
+        state.floorStyleMap[y][x] = 1;
+      }
+    }
+    this.wrapWallsAroundFloors();
+    for (const ty of [cy - 1, cy]) {
+      state.map[ty][sideX] = TILE_FLOOR;
+      state.zoneMap[ty][sideX] = 0;
+      state.floorStyleMap[ty][sideX] = 1;
+    }
+
+    state.rooms.push({
+      id: 0, isMega: false, arch: 'standard', floorStyle: 1, cells: [0],
+      x: rx, y: ry, w: rw, h: rh, cx, cy,
+    });
+    state.doors.push({
+      tiles: [{ tx: sideX, ty: cy - 1 }, { tx: sideX, ty: cy }],
+      x: sideX * TILE,
+      y: cy * TILE,
+      horizontal: false,
+      zoneA: 0,
+      zoneB: 1,
+      open: false,
+    });
+
+    state.map[ry + 1][cx] = TILE_RETURN;
+    state.torches.push(
+      { x: (rx + 1) * TILE + 16, y: (ry + 1) * TILE + 16 },
+      { x: (rx + rw - 2) * TILE + 16, y: (ry + 1) * TILE + 16 },
+      { x: (rx + 1) * TILE + 16, y: (ry + rh - 2) * TILE + 16 },
+      { x: (rx + rw - 2) * TILE + 16, y: (ry + rh - 2) * TILE + 16 }
+    );
+    state.hubFacilities.push(
+      { type: 'campfire', x: (rx + 3) * TILE + 16, y: cy * TILE + 16, label: '焚き火（HP・ST回復）', healCd: 0 },
+      { type: 'rack', x: (rx + rw - 4) * TILE + 16, y: cy * TILE + 16, label: '工具棚' }
+    );
+    state.props.push(
+      { x: (rx + 4) * TILE + 16, y: (ry + rh - 3) * TILE + 16, hp: 18, type: 'crate' },
+      { x: (rx + 6) * TILE + 16, y: (ry + rh - 3) * TILE + 16, hp: 22, type: 'barrel' }
+    );
+    this.spawnTestEnemies();
+    return { x: cx * TILE + 16, y: (cy + 2) * TILE + 16 };
   },
 
   /** 5Fごとの中ボス階・10Fごとの大ボス階。形は data/bossMaps.ts で決める */
@@ -139,7 +235,8 @@ export const DungeonGen = {
     const ROWS = 3;
     const CELL_W = 12;
     const CELL_H = 12;
-    const targetCells = Math.min(10, 8 + Math.floor(floor / 3));
+    const scale = floorScale(floor);
+    const targetCells = scale.cells;
 
     const cellGrid = Array.from({ length: ROWS }, () => Array(COLS).fill(-1));
     const cells: { gx: number; gy: number; cellId: number }[] = [];
@@ -176,7 +273,7 @@ export const DungeonGen = {
     // ループ通路候補を追加
     let extraLoops = 0;
     for (const c of cells) {
-      if (extraLoops >= 2) break;
+      if (extraLoops >= scale.loops) break;
       for (const [dx, dy] of [[1, 0], [0, 1]]) {
         const ngx = c.gx + dx;
         const ngy = c.gy + dy;
@@ -196,7 +293,7 @@ export const DungeonGen = {
     const usedForMerge = new Set([0]);
     const shuffledEdges = [...rawEdges].sort(() => Math.random() - 0.5);
     let megaCount = 0;
-    const maxMega = 2;
+    const maxMega = scale.mega;
 
     for (const [a, b] of shuffledEdges) {
       if (megaCount >= maxMega) break;
@@ -235,14 +332,14 @@ export const DungeonGen = {
     }
 
     // 残りのセルを単独部屋として生成
-    const archPool = ['pillars4', 'centerBlock', 'lshape', 'partition', 'standard'];
+    const archPool = scale.arch;
     for (const c of cells) {
       if (cellToRoom[c.cellId] !== -1) continue;
       const rid = state.rooms.length;
       const isStart = c.cellId === 0;
       const arch = isStart ? 'standard' : archPool[randInt(0, archPool.length - 1)];
-      const minSize = (arch === 'pillars4' || arch === 'centerBlock' || arch === 'lshape') ? 7 : 5;
-      const maxSize = 8;
+      const minSize = Math.max(scale.minRoom, (arch === 'pillars4' || arch === 'centerBlock' || arch === 'lshape') ? 7 : scale.minRoom);
+      const maxSize = Math.max(minSize, scale.maxRoom);
       const w = randInt(minSize, maxSize);
       const h = randInt(minSize, maxSize);
       const x = c.gx * CELL_W + randInt(2, Math.max(2, CELL_W - w - 2));
@@ -520,6 +617,16 @@ export const DungeonGen = {
         });
       }
 
+      if (r.id !== startRoomId && floor >= 2) {
+        const traps = randInt(0, r.isMega ? 2 : 1);
+        const kinds = ['spike', 'oil', 'shock'] as const;
+        for (let t = 0; t < traps; t++) {
+          const pt = pickFloorTileInRoom(r, 80);
+          if (!pt) continue;
+          state.traps.push({ x: pt.x, y: pt.y, type: kinds[randInt(0, kinds.length - 1)], armed: true, cd: 0 });
+        }
+      }
+
       if (r.id === startRoomId) return;
 
       const baseEnemies = r.isMega ? randInt(4, 6) : randInt(2, 4);
@@ -529,6 +636,13 @@ export const DungeonGen = {
         if (pt) EntitySystem.spawnEnemy(pt.x, pt.y, floor);
       }
     });
+
+    if (Math.random() < 0.68) {
+      const lootRooms = state.rooms.filter(r => r.id !== startRoomId);
+      const room = lootRooms[randInt(0, Math.max(0, lootRooms.length - 1))];
+      const pt = room ? pickFloorTileInRoom(room, 72) : null;
+      if (pt) state.chests.push({ x: pt.x, y: pt.y, floor, isMajor: false, opened: false, scrap: true });
+    }
 
     return { x: startRoom.cx * TILE + 16, y: startRoom.cy * TILE + 16 };
   },

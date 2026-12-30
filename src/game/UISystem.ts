@@ -34,6 +34,10 @@ export const UISystem = {
       expPct: Math.round(clamp((p.exp / p.nextExp) * 100, 0, 100)),
       speedBuff: Math.ceil(p.speedBuff),
       atkBuff: Math.ceil(p.atkBuff),
+      resistBuff: Math.ceil(p.resistTimer),
+      slowBuff: Math.ceil(p.slowTimer),
+      stunBuff: Math.ceil(p.stunTimer),
+      hurtBuff: Math.ceil(Math.max(p.burnTimer, p.poisonTimer)),
       bossAlive: state.enemies.some(e => e.isBoss),
       bossName: boss?.bossTitle ?? '',
       bossHp: boss ? Math.ceil(boss.hp) : 0,
@@ -54,6 +58,9 @@ export const UISystem = {
       petLevels: { ...state.petLevels },
       equippedPetId: state.equippedPetId,
       bestFloor: state.bestFloor,
+      seenEnemies: [...state.seenEnemies],
+      seenWeapons: [...state.seenWeapons],
+      seenCans: [...state.seenCans],
       shopItems: state.shopItems.map(e => ({ ...e })),
     });
     this.updateHud();

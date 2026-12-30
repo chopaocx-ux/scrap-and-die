@@ -1,6 +1,6 @@
-import { BOSSES, ENEMIES } from '../data/enemies.ts';
+import { BOSSES, ENEMIES, enemyPool } from '../data/enemies.ts';
 import { getPetDef } from '../data/pets.ts';
-import type { Drop, EnemyKind, Player } from '../types/index.ts';
+import type { Drop, EnemyKind, Player, SkillFx } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
 import { rand, randInt } from './constants.ts';
 import { state } from './state.ts';
@@ -29,12 +29,22 @@ export const EntitySystem = {
       facing: 0,
       speedBuff: 0,
       atkBuff: 0,
+      slowTimer: 0,
+      stunTimer: 0,
+      burnTimer: 0,
+      poisonTimer: 0,
+      resistTimer: 0,
+      statusCd: 0,
     };
   },
 
   spawnEquippedPet() {
     const p = state.player;
     if (!p) return;
+    if (!state.equippedPetId) {
+      state.pet = null;
+      return;
+    }
     const def = getPetDef(state.equippedPetId);
     state.pet = {
       id: def.id,
@@ -51,13 +61,11 @@ export const EntitySystem = {
     };
   },
 
-  spawnEnemy(x: number, y: number, floor: number) {
-    const roll = Math.random();
-    let kind: EnemyKind = 'scrapper';
-    if (roll > 0.72) kind = 'heavy';
-    else if (roll > 0.42) kind = 'welder';
+  spawnEnemy(x: number, y: number, floor: number, forceKind?: EnemyKind) {
+    const pool = enemyPool(Math.max(1, floor));
+    const kind = forceKind && ENEMIES[forceKind] ? forceKind : pool[randInt(0, pool.length - 1)];
 
-    const { hp: baseHp, atk, ...base } = ENEMIES[kind];
+    const { hp: baseHp, atk, name: _name, desc: _desc, ...base } = ENEMIES[kind];
     const hp = Math.round(baseHp * (1 + (floor - 1) * 0.32));
     state.enemies.push({
       ...base,
@@ -75,13 +83,20 @@ export const EntitySystem = {
       dashCd: 0,
       hitFlash: 0,
       stunTimer: 0,
+      slowTimer: 0,
+      burnTimer: 0,
+      poisonTimer: 0,
+      statusCd: 0,
+      hidden: kind === 'mimic',
       vx: 0,
       vy: 0,
+      path: [],
+      pathCd: 0,
     });
   },
 
   spawnBoss(x: number, y: number, floor: number, isMajor: boolean) {
-    const { title, hp: baseHp, atk, ...base } = isMajor ? BOSSES.major : BOSSES.mid;
+    const { title, hp: baseHp, atk, name: _name, desc: _desc, ...base } = isMajor ? BOSSES.major : BOSSES.mid;
     const hp = Math.round(baseHp * (1 + (floor - 1) * 0.35));
     state.enemies.push({
       ...base,
@@ -99,8 +114,15 @@ export const EntitySystem = {
       dashCd: 3.2,
       hitFlash: 0,
       stunTimer: 0,
+      slowTimer: 0,
+      burnTimer: 0,
+      poisonTimer: 0,
+      statusCd: 0,
+      hidden: false,
       vx: 0,
       vy: 0,
+      path: [],
+      pathCd: 0,
     });
   },
 
@@ -137,6 +159,10 @@ export const EntitySystem = {
     }
   },
 
+  addFx(kind: SkillFx['kind'], x: number, y: number, ang: number, color: string, radius: number, life: number, tool?: SkillFx['tool']) {
+    state.skillFx.push({ kind, x, y, ang, color, radius, life, maxLife: life, tool });
+  },
+
   addText(x: number, y: number, text: string, color = '#ffffff', size = 12) {
     state.texts.push({ x, y, text, color, size, life: 0.72, maxLife: 0.72 });
   },
@@ -149,12 +175,10 @@ export const EntitySystem = {
       p.level += 1;
       p.nextExp = Math.round(p.nextExp * 1.38 + 15);
       p.maxHp += 16;
-      p.hp = p.maxHp;
       p.maxMp += 8;
-      p.mp = p.maxMp;
       AudioSystem.levelUp();
       this.addText(p.x, p.y - 26, `RANK UP! ${p.level}`, '#a3e635', 15);
-      UISystem.toast(`RANK ${p.level} に到達。HP・ST全回復`, 'text-lime-300');
+      UISystem.toast(`RANK ${p.level} に到達`, 'text-lime-300');
     }
   },
 };

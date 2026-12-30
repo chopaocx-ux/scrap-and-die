@@ -6,7 +6,7 @@ import { state } from './state.ts';
 /** 区画の霧・当たり判定・視線・A*経路探索 */
 export const Pathfinding = {
   revealCurrentZone() {
-    if (state.floor === 0) return;
+    if (state.floor <= 0) return;
     const p = state.player;
     if (!p) return;
     const tx = Math.floor(p.x / TILE);
@@ -19,7 +19,7 @@ export const Pathfinding = {
   },
 
   isTileExplored(wx: number, wy: number) {
-    if (state.floor === 0) return true;
+    if (state.floor <= 0) return true;
     const tx = Math.floor(wx / TILE);
     const ty = Math.floor(wy / TILE);
     if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return false;

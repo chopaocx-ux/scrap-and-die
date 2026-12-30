@@ -14,7 +14,10 @@ const isItem = (v: unknown): v is Item => {
 export function writeSave() {
   const { storage, ownedPets, petLevels, equippedPetId, bestFloor } = state;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ storage, ownedPets, petLevels, equippedPetId, bestFloor }));
+    localStorage.setItem(KEY, JSON.stringify({
+      storage, ownedPets, petLevels, equippedPetId, bestFloor,
+      seenEnemies: state.seenEnemies, seenWeapons: state.seenWeapons, seenCans: state.seenCans,
+    }));
   } catch {
     // 保存できない環境（プライベートブラウズ等）でも、その場のプレイは続ける
   }
@@ -30,8 +33,12 @@ export function loadSave() {
     const owned = PET_CATALOG.filter(p => p.id === 'hound' || d.ownedPets?.includes(p.id)).map(p => p.id);
     state.ownedPets = owned;
     state.petLevels = Object.fromEntries(owned.map(id => [id, Math.max(1, Math.floor(Number(d.petLevels?.[id])) || 1)]));
-    if (owned.includes(d.equippedPetId)) state.equippedPetId = d.equippedPetId;
+    if (d.equippedPetId === '') state.equippedPetId = '';
+    else if (owned.includes(d.equippedPetId)) state.equippedPetId = d.equippedPetId;
     state.bestFloor = Math.max(0, Math.floor(Number(d.bestFloor)) || 0);
+    if (Array.isArray(d.seenEnemies)) state.seenEnemies = d.seenEnemies.filter((v: unknown) => typeof v === 'string');
+    if (Array.isArray(d.seenWeapons)) state.seenWeapons = d.seenWeapons.filter((v: unknown) => typeof v === 'string');
+    if (Array.isArray(d.seenCans)) state.seenCans = d.seenCans.filter((v: unknown) => typeof v === 'string');
   } catch {
     // 壊れたセーブは無視して初期状態で始める
   }

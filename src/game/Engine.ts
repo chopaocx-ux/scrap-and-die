@@ -1,8 +1,10 @@
 import { getPetDef } from '../data/pets.ts';
 import { useGameStore } from '../store/useGameStore.ts';
+import { floorTitle } from '../data/floors.ts';
 import { AudioSystem } from './AudioSystem.ts';
+import { noteHeldItems } from './Codex.ts';
 import { CombatSystem } from './CombatSystem.ts';
-import { BAG_SIZE, TILE, TILE_RETURN, TILE_STAIRS, dist } from './constants.ts';
+import { BAG_SIZE, FLOOR_TEST, TILE, TILE_RETURN, TILE_STAIRS, dist } from './constants.ts';
 import { DecalLayer } from './DecalLayer.ts';
 import { DungeonGen } from './DungeonGen.ts';
 import { updateEnemies, updatePet } from './EntityAI.ts';
@@ -38,16 +40,19 @@ export function startGame() {
 
   UISystem.closeAllModals();
   UISystem.setMode('play');
+  noteHeldItems();
   UISystem.renderInventory();
   UISystem.toast('上のリフトから1Fへ');
 }
 
 export function enterFloor(targetFloor: number) {
   state.floor = targetFloor;
-  state.maxFloor = Math.max(state.maxFloor, targetFloor);
-  state.bestFloor = Math.max(state.bestFloor, targetFloor);
+  if (targetFloor > 0) {
+    state.maxFloor = Math.max(state.maxFloor, targetFloor);
+    state.bestFloor = Math.max(state.bestFloor, targetFloor);
+  }
   state.stairsCd = 1.2;
-  const pos = targetFloor === 0 ? DungeonGen.generateHub() : DungeonGen.generate(targetFloor);
+  const pos = targetFloor === 0 ? DungeonGen.generateHub() : targetFloor === FLOOR_TEST ? DungeonGen.generateTestRoom() : DungeonGen.generate(targetFloor);
   state.player.x = pos.x;
   state.player.y = pos.y;
   Pathfinding.revealCurrentZone();
@@ -57,14 +62,20 @@ export function enterFloor(targetFloor: number) {
   UISystem.renderInventory();
 
   if (targetFloor === 0) UISystem.toast('0F: WAITING ROOM へ帰還した', 'text-yellow-300 font-bold');
+  else if (targetFloor === FLOOR_TEST) UISystem.toast('テストルーム。工具棚で持ち替えて試せる', 'text-cyan-300 font-bold');
   else if (targetFloor % 10 === 0) UISystem.toast(`⚠ ${targetFloor}F: 大ボス専用アリーナ。鉄扉を破って挑め`, 'text-rose-400 font-bold');
   else if (targetFloor % 5 === 0) UISystem.toast(`⚠ ${targetFloor}F: 中ボス専用アリーナ。準備を整えて突入せよ`, 'text-amber-300 font-bold');
-  else UISystem.toast(`TOWER ${targetFloor}F に到達`, 'text-yellow-300 font-bold');
+  else UISystem.toast(`${floorTitle(targetFloor)} に到達`, 'text-yellow-300 font-bold');
 }
 
 export function confirmFloorMove() {
   UISystem.closeAllModals();
   enterFloor(state.floorTarget);
+}
+
+export function quitToTitle() {
+  UISystem.closeAllModals();
+  UISystem.setMode('title');
 }
 
 export function toggleSound() {
@@ -75,20 +86,37 @@ export function toggleSound() {
 export function openPetFromHud() {
   if (state.mode !== 'play' || state.modalOpen) return;
   if (state.floor === 0) UISystem.openModal('pet');
-  else UISystem.toast(`${getPetDef(state.equippedPetId).name}が同行中。変更は0Fでできます`, 'text-fuchsia-300');
+  else UISystem.toast(state.equippedPetId ? `${getPetDef(state.equippedPetId).name}が同行中。変更は0Fでできます` : 'ペットは連れていない。変更は0Fでできます', 'text-fuchsia-300');
 }
 
 export function update(dt: number) {
-  if (state.mode !== 'play' || state.modalOpen || state.paused) return;
+  if (state.mode !== 'play' || state.modalOpen || state.paused || useGameStore.getState().bagOpen) return;
   const p = state.player;
   state.time += dt;
   state.shake = Math.max(0, state.shake - dt * 28);
+  state.hurtFlash = Math.max(0, state.hurtFlash - dt);
   state.stairsCd = Math.max(0, state.stairsCd - dt);
 
   p.autoAtkCd = Math.max(0, p.autoAtkCd - dt);
   p.invuln = Math.max(0, p.invuln - dt);
   p.speedBuff = Math.max(0, p.speedBuff - dt);
   p.atkBuff = Math.max(0, p.atkBuff - dt);
+  p.slowTimer = Math.max(0, p.slowTimer - dt);
+  p.stunTimer = Math.max(0, p.stunTimer - dt);
+  p.burnTimer = Math.max(0, p.burnTimer - dt);
+  p.poisonTimer = Math.max(0, p.poisonTimer - dt);
+  p.resistTimer = Math.max(0, p.resistTimer - dt);
+  p.statusCd = Math.max(0, p.statusCd - dt);
+  if (p.statusCd <= 0 && (p.burnTimer > 0 || (p.poisonTimer > 0 && p.resistTimer <= 0))) {
+    p.statusCd = 0.5;
+    CombatSystem.damagePlayer(Math.max(1, Math.round(p.maxHp * 0.03)));
+    if (state.mode !== 'play') return;
+  }
+
+  for (const tr of state.traps) {
+    tr.cd = Math.max(0, tr.cd - dt);
+    if (tr.armed && dist(p.x, p.y, tr.x, tr.y) < 16) CombatSystem.triggerTrap(tr);
+  }
 
   const mpRegen = p.speedBuff > 0 ? 46 : 25;
   p.mp = Math.min(p.maxMp, p.mp + mpRegen * dt);
@@ -98,16 +126,17 @@ export function update(dt: number) {
   }
 
   const { x: mx, y: my } = getMove();
-  state.moving = mx !== 0 || my !== 0;
+  state.moving = p.stunTimer <= 0 && (mx !== 0 || my !== 0);
   if (state.moving) {
     if (state.touch) p.facing = Math.atan2(my, mx);
     const len = Math.hypot(mx, my);
-    const curSpeed = p.speedBuff > 0 ? p.speed * 1.32 : p.speed;
+    const slowed = p.slowTimer > 0 ? 0.55 : 1;
+    const curSpeed = (p.speedBuff > 0 ? p.speed * 1.32 : p.speed) * slowed;
     Pathfinding.moveWithCollision(p, (mx / len) * curSpeed * dt, (my / len) * curSpeed * dt, true);
     if (state.floor > 0) Pathfinding.revealCurrentZone();
   }
 
-  if (state.floor === 0) {
+  if (state.floor <= 0) {
     for (const f of state.hubFacilities) {
       if (f.type === 'campfire') {
         f.healCd = Math.max(0, (f.healCd || 0) - dt);
@@ -128,7 +157,10 @@ export function update(dt: number) {
     const bq = state.burstQueue[i];
     bq.delay -= dt;
     if (bq.delay <= 0) {
-      CombatSystem.fireWeaponVolley(bq.weapon, bq.ang);
+      if (bq.slash) CombatSystem.resolveSlash(bq.weapon, bq.ang, bq.slash.index, bq.slash.total, bq.slash.dmg);
+      else if (bq.tick) CombatSystem.resolveTick(bq.weapon, bq.ang, bq.tick.kind, bq.tick.index, bq.tick.total, bq.tick.dmg);
+      else if (bq.smash) CombatSystem.resolveSmash(bq.weapon, bq.ang, bq.smash.dmg);
+      else CombatSystem.fireWeaponVolley(bq.weapon, bq.ang);
       state.burstQueue.splice(i, 1);
     }
   }
@@ -147,6 +179,16 @@ export function update(dt: number) {
     } else if (tile === TILE_RETURN) {
       UISystem.openFloorModal(0);
     }
+  }
+
+  if (state.floor === FLOOR_TEST) {
+    if (state.enemies.length === 0) {
+      state.waveCd -= dt;
+      if (state.waveCd <= 0) {
+        DungeonGen.spawnTestEnemies();
+        state.waveCd = 2.2;
+      }
+    } else state.waveCd = 2.2;
   }
 
   updatePet(dt);
@@ -212,7 +254,9 @@ function updateProjectiles(dt: number) {
             remove = true;
             break;
           }
+          CombatSystem.hitWeapon = pr.weapon ?? null;
           CombatSystem.damageEnemy(e, pr.atk, Math.atan2(pr.vy, pr.vx), 80);
+          CombatSystem.hitWeapon = null;
           if (pr.pierce > 0) pr.pierce -= 1;
           else { remove = true; break; }
         }
@@ -234,6 +278,7 @@ function updateProjectiles(dt: number) {
       }
     } else if (!remove && pr.from === 'enemy') {
       if (dist(pr.x, pr.y, p.x, p.y) < pr.r + p.r) {
+        if (pr.poison && p.resistTimer <= 0) p.poisonTimer = Math.max(p.poisonTimer, 3.2);
         CombatSystem.damagePlayer(pr.atk);
         remove = true;
       }
@@ -241,6 +286,10 @@ function updateProjectiles(dt: number) {
 
     if (remove) {
       if (pr.kind === 'thrown' && pr.life <= 0 && !landed) CombatSystem.resolveThrownImpact(pr, null);
+      else if (pr.from === 'player' && pr.kind !== 'thrown' && !pr.explosive) {
+        const ang = Math.atan2(pr.vy, pr.vx);
+        EntitySystem.addFx(pr.kind === 'wrench' ? 'ring' : 'spark', pr.x, pr.y, ang, pr.color, pr.kind === 'saw' ? 16 : 11, 0.16);
+      }
       state.projectiles.splice(i, 1);
     }
   }
@@ -269,7 +318,7 @@ function updateDrops(dt: number) {
     if (!Pathfinding.isSolid(d.x + d.vx * dt, d.y)) d.x += d.vx * dt;
     if (!Pathfinding.isSolid(d.x, d.y + d.vy * dt)) d.y += d.vy * dt;
 
-    if (d.kind === 'coin') {
+    if (d.kind === 'coin' || d.kind === 'orb') {
       const dp = dist(d.x, d.y, p.x, p.y);
       const dm = dist(d.x, d.y, mouse.worldX, mouse.worldY);
       if (dp < 85 || dm < 75) {
@@ -278,12 +327,20 @@ function updateDrops(dt: number) {
         d.y += Math.sin(ang) * 320 * dt;
       }
       if (dp < 18) {
-        const val = d.item.value;
-        p.gold += val;
-        state.totalGold += val;
-        AudioSystem.coin();
-        EntitySystem.addText(p.x, p.y - 16, `+${val} SC`, '#fcd34d', 11);
-        state.drops.splice(i, 1);
+        if (d.kind === 'coin') {
+          const val = d.item.value;
+          p.gold += val;
+          state.totalGold += val;
+          AudioSystem.coin();
+          EntitySystem.addText(p.x, p.y - 16, `+${val} SC`, '#fcd34d', 11);
+          state.drops.splice(i, 1);
+        } else if (p.hp < p.maxHp) {
+          const heal = d.item.heal;
+          p.hp = Math.min(p.maxHp, p.hp + heal);
+          AudioSystem.pickup();
+          EntitySystem.addText(p.x, p.y - 16, `+${heal} HP`, '#34d399', 11);
+          state.drops.splice(i, 1);
+        }
       }
     }
   }
@@ -313,6 +370,14 @@ function updateEffects(dt: number) {
     state.shockZones[i].life -= dt;
     if (state.shockZones[i].life <= 0) state.shockZones.splice(i, 1);
   }
+  for (let i = state.skillFx.length - 1; i >= 0; i--) {
+    state.skillFx[i].life -= dt;
+    if (state.skillFx[i].life <= 0) state.skillFx.splice(i, 1);
+  }
+  if (state.skillMotion) {
+    state.skillMotion.life -= dt;
+    if (state.skillMotion.life <= 0) state.skillMotion = null;
+  }
   for (let i = state.texts.length - 1; i >= 0; i--) {
     state.texts[i].life -= dt;
     state.texts[i].y -= 26 * dt;
@@ -326,7 +391,13 @@ export function mountEngine(el: HTMLCanvasElement) {
   setCanvas(el);
   if (state.mode === 'title') {
     loadSave();
-    useGameStore.setState({ bestFloor: state.bestFloor });
+    useGameStore.setState({
+      bestFloor: state.bestFloor,
+      seenEnemies: [...state.seenEnemies],
+      seenWeapons: [...state.seenWeapons],
+      seenCans: [...state.seenCans],
+      ownedPets: [...state.ownedPets],
+    });
   }
   const detach = attachInput();
   let raf = 0;

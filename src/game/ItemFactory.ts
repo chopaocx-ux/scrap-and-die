@@ -1,8 +1,23 @@
 import { CANS } from '../data/cans.ts';
 import { LEGENDARY_WEAPONS } from '../data/legendaries.ts';
 import { AFFIX_POOL, UNIQUE_PREFIXES, WEAPON_TEMPLATES } from '../data/weapons.ts';
-import type { Can, CanType, Rarity, Weapon, WeaponType } from '../types/index.ts';
+import type { Can, CanType, Element, Item, Rarity, Weapon, WeaponType } from '../types/index.ts';
 import { randInt } from './constants.ts';
+
+function blankMods() {
+  return {
+    element: 'none' as Element,
+    knock: 1,
+    stun: 0,
+    burn: 0,
+    chill: 0,
+    shock: 0,
+    poison: 0,
+    leech: 0,
+    crit: 0,
+    blast: 0,
+  };
+}
 
 export const ItemFactory = {
   nextId: 1,
@@ -10,7 +25,7 @@ export const ItemFactory = {
   createLegendary(floor = 5): Weapon {
     const tpl = LEGENDARY_WEAPONS[randInt(0, LEGENDARY_WEAPONS.length - 1)];
     const scale = 1 + Math.max(0, floor - 1) * 0.18;
-    return {
+    const w: Weapon = {
       id: this.nextId++,
       category: 'weapon',
       type: tpl.type,
@@ -29,10 +44,14 @@ export const ItemFactory = {
       boomerang: !!tpl.boomerang,
       count: tpl.count || 1,
       burst: tpl.burst || 1,
+      style: tpl.style,
+      ...blankMods(),
+      element: tpl.element || 'none',
       affixes: [...tpl.affixes],
       desc: tpl.desc,
       name: tpl.name,
     };
+    return w;
   },
 
   createWeapon(floor = 1, forceType: WeaponType | null = null, forceRarity: Rarity | null = null): Weapon {
@@ -73,6 +92,9 @@ export const ItemFactory = {
       boomerang: !!tpl.boomerang,
       count: tpl.count || 1,
       burst: 1,
+      style: tpl.style,
+      ...blankMods(),
+      element: tpl.element || 'none',
       affixes: [],
       desc: tpl.desc,
       name: tpl.baseName,
@@ -105,5 +127,12 @@ export const ItemFactory = {
       affixes: [...affixes],
       heal: healBase + floor * healPerFloor,
     };
+  },
+
+  /** 自販機の買取額。攻撃力などの数値は使わず、種類とレア度だけで決める */
+  sellPrice(item: Item) {
+    if (item.category === 'consumable') return item.type === 'canned' ? 6 : 8;
+    const base = item.rarity === 'legend' ? 48 : item.rarity === 'unique' ? 22 : item.rarity === 'rare' ? 12 : 7;
+    return base + item.affixes.length * 3;
   },
 };

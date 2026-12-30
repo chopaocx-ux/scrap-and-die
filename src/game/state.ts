@@ -1,6 +1,6 @@
 import type {
   Burst, Chest, Debris, Door, Drop, Enemy, FloatText, GameMode, HubFacility, Item, ItemDrop, ModalKind, Pet, Player,
-  Point, Projectile, Prop, Room, ShockZone, ShopEntry, Slash, SlotSource, Slots,
+  Point, Projectile, Prop, Room, ShockZone, ShopEntry, SkillFx, SkillMotion, Slash, SlotSource, Slots, Trap,
 } from '../types/index.ts';
 import { BAG_SIZE } from './constants.ts';
 
@@ -16,7 +16,10 @@ export const state = {
   kills: 0,
   totalGold: 0,
   shake: 0,
+  hurtFlash: 0,
+  hoverEnemyId: 0,
   stairsCd: 0,
+  waveCd: 0,
   moving: false,
   /** スキルパッドをドラッグ中の狙い角度 */
   aimAng: null as number | null,
@@ -33,6 +36,7 @@ export const state = {
   hubFacilities: [] as HubFacility[],
   shopItems: [] as ShopEntry[],
   props: [] as Prop[],
+  traps: [] as Trap[],
   chests: [] as Chest[],
   enemies: [] as Enemy[],
   pet: null as Pet | null,
@@ -44,6 +48,8 @@ export const state = {
   debris: [] as Debris[],
   slashes: [] as Slash[],
   shockZones: [] as ShockZone[],
+  skillFx: [] as SkillFx[],
+  skillMotion: null as SkillMotion | null,
   texts: [] as FloatText[],
   burstQueue: [] as Burst[],
   // startGame までは null。プレイ中は必ず存在する
@@ -54,6 +60,9 @@ export const state = {
   activeSlot: 0,
   chestSpinning: false,
   chestReward: null as Item | null,
+  seenEnemies: [] as string[],
+  seenWeapons: [] as string[],
+  seenCans: [] as string[],
 };
 
 export const mouse = { x: 0, y: 0, worldX: 0, worldY: 0, down: false };

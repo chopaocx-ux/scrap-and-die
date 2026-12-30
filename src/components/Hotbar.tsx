@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react';
 import { useGameStore } from '../store/useGameStore.ts';
 import { Slot } from './Slot.tsx';
+
+const NAME_MS = 2500;
 
 function Cooldown({ index }: { index: number }) {
   const pct = useGameStore(s => s.cds[index] ?? 0);
@@ -9,14 +12,22 @@ function Cooldown({ index }: { index: number }) {
 export function Hotbar() {
   const active = useGameStore(s => s.activeSlot);
   const item = useGameStore(s => s.hotbar[s.activeSlot]);
+  const key = `${active}:${item?.id ?? ''}`;
+  const [hiddenFor, setHiddenFor] = useState<string | null>(null);
+  const showName = hiddenFor !== key;
+
+  useEffect(() => {
+    const id = setTimeout(() => setHiddenFor(key), NAME_MS);
+    return () => clearTimeout(id);
+  }, [key]);
 
   return (
-    <div className="!pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-1.5 p-2 sm:p-3 short:gap-1 short:p-2">
-      <div className="retro-panel flex items-center gap-2 rounded px-3 py-0.5 text-[11px] text-gray-200 sm:text-xs">
+    <div className="!pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-1.5 p-2 sm:p-3 short:items-start short:gap-1 short:p-2 short:pl-3">
+      <div className={`retro-panel flex items-center gap-2 rounded px-3 py-0.5 text-[11px] text-gray-200 transition-opacity duration-300 sm:text-xs ${showName ? 'opacity-100' : 'opacity-0'}`}>
         {item ? (
           <>
             <span className={`font-bold rarity-${item.rarity}`}>{item.icon} {item.name}</span>
-            {item.affixes.length > 0 && <span className="text-lime-300">[{item.affixes.join(' / ')}]</span>}
+            {item.category === 'weapon' && item.affixes.length > 0 && <span className="text-lime-300">[{item.affixes.join(' / ')}]</span>}
           </>
         ) : (
           <span className="text-gray-400">空き（工具をドラッグして装備）</span>

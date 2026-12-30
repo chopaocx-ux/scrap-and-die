@@ -18,8 +18,8 @@ export function setMinimap(el: HTMLCanvasElement | null) {
 export function resizeCanvas() {
   canvas.width = canvas.clientWidth;
   canvas.height = canvas.clientHeight;
-  // スマホ横画面は縦が狭いので、等倍にして見える範囲を確保する
-  zoom = canvas.height < 500 ? 1 : 1.25;
+  // スマホ横画面は縦が狭いので控えめにし、PCは一部屋が画面の主役になる距離にする
+  zoom = canvas.height < 500 ? 1 : 1.85;
   if (state.player) centerCamera();
 }
 

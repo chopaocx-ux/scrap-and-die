@@ -1,6 +1,7 @@
 import { useGameStore } from '../store/useGameStore.ts';
 import type { Item, ItemDrop, SlotSource } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
+import { noteItem } from './Codex.ts';
 import { CombatSystem } from './CombatSystem.ts';
 import { EntitySystem } from './EntitySystem.ts';
 import { dragState, mouse, state } from './state.ts';
@@ -97,6 +98,7 @@ export const InventoryDnD = {
         if (dragState.source === 'ground') EntitySystem.spawnDrop(state.player.x, state.player.y + 10, 'item', swapped);
         else this.getList(dragState.source)[dragState.index] = swapped;
       }
+      noteItem(item);
       AudioSystem.pickup();
     } else if (onCanvas) {
       updateMouse(e.clientX, e.clientY);
@@ -140,6 +142,13 @@ export const InventoryDnD = {
       p.mp = p.maxMp;
       p.speedBuff = 8.0;
       EntitySystem.addText(p.x, p.y - 22, '⚡速度UP', '#38bdf8', 14);
+    } else if (item.type === 'freeze') {
+      CombatSystem.frostBurst(p.x, p.y, 72, 8 + state.floor * 2);
+      EntitySystem.addText(p.x, p.y - 22, '冷気', '#7dd3fc', 14);
+    } else if (item.type === 'rust') {
+      p.resistTimer = 8;
+      p.poisonTimer = 0;
+      EntitySystem.addText(p.x, p.y - 22, '防錆', '#84cc16', 14);
     } else {
       p.atkBuff = 8.0;
       EntitySystem.addText(p.x, p.y - 22, '🔥攻撃力UP', '#fb923c', 14);
@@ -150,5 +159,22 @@ export const InventoryDnD = {
     AudioSystem.pickup();
     UISystem.hideTooltip();
     UISystem.renderInventory();
+  },
+
+  /** 選択中の缶詰。空きならホットバー、次に工具箱から食べる */
+  eatSelectedCan() {
+    const selected = state.hotbar[state.activeSlot];
+    if (selected?.category === 'consumable') {
+      this.tryUseItem('hotbar', state.activeSlot);
+      return;
+    }
+    const hot = state.hotbar.findIndex(s => s?.category === 'consumable');
+    if (hot >= 0) {
+      this.tryUseItem('hotbar', hot);
+      return;
+    }
+    const bag = state.bag.findIndex(s => s?.category === 'consumable');
+    if (bag >= 0) this.tryUseItem('bag', bag);
+    else UISystem.toast('食べる缶詰がない', 'text-gray-300');
   },
 };

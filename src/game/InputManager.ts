@@ -93,9 +93,13 @@ function pressWorld(e: PointerEvent) {
   }
 
   for (const f of state.hubFacilities) {
-    if ((f.type !== 'vending' && f.type !== 'petStation') || dist(wx, wy, f.x, f.y) >= 28) continue;
-    if (dist(p.x, p.y, f.x, f.y) < 90) UISystem.openModal(f.type === 'vending' ? 'shop' : 'pet');
-    else UISystem.toast(`${f.label}にもう少し近づいてください`, 'text-amber-300');
+    if ((f.type !== 'vending' && f.type !== 'petStation' && f.type !== 'testGate' && f.type !== 'rack') || dist(wx, wy, f.x, f.y) >= 28) continue;
+    if (dist(p.x, p.y, f.x, f.y) < 90) {
+      if (f.type === 'vending') UISystem.openModal('shop');
+      else if (f.type === 'petStation') UISystem.openModal('pet');
+      else if (f.type === 'rack') UISystem.openModal('rack');
+      else UISystem.openFloorModal(-1);
+    } else UISystem.toast(`${f.label}にもう少し近づいてください`, 'text-amber-300');
     return true;
   }
 
@@ -140,14 +144,29 @@ function onPointerMove(e: PointerEvent) {
   if (e.pointerType === 'touch') return;
   updateMouse(e.clientX, e.clientY);
 
-  if (e.target !== canvas || state.mode !== 'play' || state.modalOpen) return;
-  const hovered = dropAt(20);
-  if (!hovered) {
-    UISystem.hideTooltip();
+  if (e.target !== canvas || state.mode !== 'play' || state.modalOpen) {
+    state.hoverEnemyId = 0;
     return;
   }
-  const canGrab = dist(state.player.x, state.player.y, hovered.x, hovered.y) <= PICKUP_RANGE;
-  UISystem.showTooltip(hovered.item, e.clientX, e.clientY, canGrab ? 'ドラッグで拾う' : 'もう少し近づくと拾えます');
+  const hovered = dropAt(20);
+  if (hovered) {
+    state.hoverEnemyId = 0;
+    const canGrab = dist(state.player.x, state.player.y, hovered.x, hovered.y) <= PICKUP_RANGE;
+    UISystem.showTooltip(hovered.item, e.clientX, e.clientY, canGrab ? 'ドラッグで拾う' : 'もう少し近づくと拾えます');
+    return;
+  }
+  UISystem.hideTooltip();
+  let best = 22;
+  let id = 0;
+  for (const enemy of state.enemies) {
+    if (!Pathfinding.isTileExplored(enemy.x, enemy.y)) continue;
+    const d = dist(mouse.worldX, mouse.worldY, enemy.x, enemy.y) - enemy.r;
+    if (d < best) {
+      best = d;
+      id = enemy.id;
+    }
+  }
+  state.hoverEnemyId = id;
 }
 
 function onPointerEnd(e: PointerEvent) {
@@ -161,18 +180,32 @@ function onPointerEnd(e: PointerEvent) {
 
 function onKeyDown(e: KeyboardEvent) {
   keys.add(e.code);
-  if (state.mode !== 'play' || e.repeat) return;
+  if (e.repeat) return;
 
-  if (e.code === 'Escape' && state.modalOpen) {
-    // 報酬を受け取らずに閉じて失うのを防ぐ
+  const closeOpen = () => {
     if (state.modalOpen === 'chest') claimChestReward();
     else if (state.modalOpen === 'floor') cancelFloorMove();
-    else UISystem.closeAllModals();
+    else if (state.modalOpen) UISystem.closeAllModals();
+    else if (useGameStore.getState().bagOpen) useGameStore.setState({ bagOpen: false });
+  };
+
+  if (e.code === 'Escape' || e.code === 'Space') {
+    if (state.modalOpen || useGameStore.getState().bagOpen) {
+      e.preventDefault();
+      closeOpen();
+      return;
+    }
+    if (e.code === 'Escape' && state.mode === 'play') UISystem.openModal('menu');
     return;
   }
+  if (state.mode !== 'play') return;
   if (e.code === 'KeyE') {
-    if (state.modalOpen === 'shop' || state.modalOpen === 'pet') UISystem.closeAllModals();
+    if (state.modalOpen === 'shop' || state.modalOpen === 'pet' || state.modalOpen === 'rack' || state.modalOpen === 'codex') UISystem.closeAllModals();
     else getInteraction()?.run();
+    return;
+  }
+  if (e.code === 'KeyQ') {
+    if (!state.modalOpen) InventoryDnD.eatSelectedCan();
     return;
   }
   if (state.modalOpen) return;

@@ -28,7 +28,7 @@ export function InventoryGrid() {
 
   return (
     <>
-      <Grid source="bag" title="工具箱" note={touch ? '缶:2回タップ' : '缶:右クリック'} className={`right-2 sm:right-3 short:bottom-14 ${shortHide}`} />
+      <Grid source="bag" title="工具箱" note={touch ? '缶:2回タップ' : '缶:右クリック / Q'} className={`right-2 sm:right-3 short:bottom-14 ${shortHide}`} />
       {atHub && <Grid source="storage" title="保管ロッカー" note="死亡時も保持" className={`left-2 sm:left-3 ${shortHide}`} />}
       <button
         className="retro-btn absolute right-2 bottom-2 z-20 hidden h-10 items-center gap-1.5 rounded-md px-3 text-xs short:flex"

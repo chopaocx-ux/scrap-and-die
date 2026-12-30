@@ -26,7 +26,7 @@ export function TouchControls() {
     <>
       <Stick />
       {/* 工具箱と重ならない位置に置く。スマホで工具箱を開いている間は隠す */}
-      <div className={`!pointer-events-none absolute right-52 bottom-6 z-10 flex flex-col items-center gap-3 short:right-5 short:bottom-14 short:gap-2 ${bagOpen ? 'short:hidden' : ''}`}>
+      <div className={`!pointer-events-none absolute right-52 bottom-6 z-10 flex flex-col items-center gap-3 short:right-4 short:bottom-16 short:gap-2 ${bagOpen ? 'short:hidden' : ''}`}>
         <button
           className={`retro-btn pointer-events-auto h-11 rounded-full px-5 text-sm font-bold text-lime-300 ${action ? '' : 'invisible'}`}
           onClick={() => getInteraction(true)?.run()}
@@ -34,7 +34,7 @@ export function TouchControls() {
           {action ?? '拾う'}
         </button>
         <button
-          className="pointer-events-auto relative flex h-24 w-24 touch-none flex-col items-center justify-center overflow-hidden rounded-full border-4 border-yellow-400/80 bg-black/50 text-3xl"
+          className="pointer-events-auto relative flex h-24 w-24 touch-none flex-col items-center justify-center overflow-hidden rounded-full border-4 border-yellow-400/80 bg-black/50 text-3xl short:h-32 short:w-32 short:text-4xl"
           aria-label={item?.category === 'consumable' ? '食べる' : '工具スキル'}
           onPointerDown={e => {
             e.currentTarget.setPointerCapture(e.pointerId);
