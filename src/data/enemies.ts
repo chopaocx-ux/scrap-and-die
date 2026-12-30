@@ -51,6 +51,9 @@ export const FAMILIES: Record<EnemyKind | BossKind, EnemyFamily> = {
   majorBoss: 'armor', pump: 'armor', colossus: 'armor',
 };
 
+/** 通常の敵のHPに掛ける倍率 */
+export const ENEMY_HP_SCALE = 1.4;
+
 /** [出現し始める階, 敵]。階の順に並べる */
 const UNLOCKS: [number, EnemyKind][] = [
   [1, 'scrapper'], [1, 'welder'], [1, 'heavy'],

@@ -1,5 +1,5 @@
 import { bossForFloor } from '../data/bosses.ts';
-import { DROPS, DROP_RATES } from '../data/drops.ts';
+import { CHEST_RATES, DROPS, DROP_RATES } from '../data/drops.ts';
 import { HUB_RESIDENTS } from '../data/hub.ts';
 import { PET_CATALOG, PET_GACHA_COST, getPetDef } from '../data/pets.ts';
 import { WEAPON_TEMPLATES } from '../data/weapons.ts';
@@ -346,8 +346,7 @@ export function openChestGacha(chest: Chest) {
   AudioSystem.play('chest');
 
   const r = Math.random();
-  const legendChance = chest.isMajor ? 0.14 : 0.08;
-  const uniqueChance = chest.isMajor ? 0.56 : 0.44;
+  const { legend: legendChance, unique: uniqueChance } = CHEST_RATES[chest.isMajor ? 'major' : 'mid'];
   const table = DROPS[chest.boss ?? bossForFloor(chest.floor)];
   let reward: Item;
   if (r < legendChance) reward = ItemFactory.createLegendary(chest.floor, table);

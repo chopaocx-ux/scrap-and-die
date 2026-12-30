@@ -6,7 +6,7 @@ import { AudioSystem } from './AudioSystem.ts';
 import { bossHit, steerBossShot, updateBossZones } from './BossSystem.ts';
 import { noteHeldItems } from './Codex.ts';
 import { CombatSystem } from './CombatSystem.ts';
-import { BAG_SIZE, FLOOR_TEST, TILE, TILE_RETURN, TILE_STAIRS, dist } from './constants.ts';
+import { BAG_SIZE, FLOOR_TEST, ST_REGEN, ST_REGEN_BOOST, TILE, TILE_RETURN, TILE_STAIRS, dist } from './constants.ts';
 import { DecalLayer } from './DecalLayer.ts';
 import { DungeonGen } from './DungeonGen.ts';
 import { hitEnemyShot, steerEnemyShot } from './EnemyMoves.ts';
@@ -169,7 +169,7 @@ export function update(dt: number) {
     if (tr.armed && dist(p.x, p.y, tr.x, tr.y) < 16) CombatSystem.triggerTrap(tr);
   }
 
-  const mpRegen = (p.speedBuff > 0 ? 46 : 25) * mpRegenMult();
+  const mpRegen = (p.speedBuff > 0 ? ST_REGEN_BOOST : ST_REGEN) * mpRegenMult();
   p.mp = Math.min(p.maxMp, p.mp + mpRegen * dt);
 
   for (const w of state.hotbar) {

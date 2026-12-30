@@ -1,4 +1,4 @@
-import { DROPS, DROP_RATES } from '../data/drops.ts';
+import { BONUS_UNIQUE_RATE, DROPS, DROP_RATES } from '../data/drops.ts';
 import type { BossKind, Door, Enemy, Item, Projectile, Prop, Trap, Weapon } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
 import { noteEnemy } from './Codex.ts';
@@ -306,7 +306,7 @@ export const CombatSystem = {
         const weaponDrop = mimic ? 1 : DROP_RATES.enemy.weapon;
         const foodDrop = DROP_RATES.enemy.can;
         if (r < weaponDrop) {
-          const w = ItemFactory.createWeapon(Math.max(1, state.floor), null, mimic ? (Math.random() < 0.35 ? 'unique' : 'rare') : null, DROPS[e.kind]);
+          const w = ItemFactory.createWeapon(Math.max(1, state.floor), null, mimic ? (Math.random() < BONUS_UNIQUE_RATE ? 'unique' : 'rare') : null, DROPS[e.kind]);
           EntitySystem.spawnDrop(e.x, e.y, 'item', w);
           if (w.rarity === 'legend') {
             AudioSystem.play('legendDrop');

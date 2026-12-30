@@ -121,14 +121,14 @@ export const modValue = (mods: ModStacks) =>
  * 抽選枠の数ごとの出やすさ。3枠以上は階層に関係なく固定で、枠が増えるほど出にくい。
  * 0〜2枠だけ、深い階ほど少しずつ上へ寄る。
  */
-export const HIGH_SLOT_RATES: [number, number][] = [[5, 0.005], [4, 0.015], [3, 0.05]];
+export const HIGH_SLOT_RATES: [number, number][] = [[5, 0.002], [4, 0.006], [3, 0.02]];
 
 export function slotRates(floor: number): number[] {
   const high = HIGH_SLOT_RATES.reduce((s, [, r]) => s + r, 0);
   const k = Math.min(1, Math.max(0, floor - 1) / 30);
-  const two = 0.12 + 0.1 * k;
-  const zero = 0.46 - 0.2 * k;
-  return [zero, 1 - high - two - zero, two, 0.05, 0.015, 0.005];
+  const two = 0.05 + 0.05 * k;
+  const zero = 0.55 - 0.15 * k;
+  return [zero, 1 - high - two - zero, two, ...HIGH_SLOT_RATES.map(([, r]) => r).reverse()];
 }
 
 /** ボス報酬や自販機の「ユニーク」枠の内訳 */

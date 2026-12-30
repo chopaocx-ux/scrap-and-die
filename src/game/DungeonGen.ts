@@ -1,3 +1,4 @@
+import { BONUS_UNIQUE_RATE } from '../data/drops.ts';
 import { ENEMIES, MIMIC_FLOOR, MIMIC_RATE } from '../data/enemies.ts';
 import { BOSS_MAPS, BOSS_MID_X } from '../data/bossMaps.ts';
 import { floorBandIndex } from '../data/floors.ts';
@@ -82,7 +83,7 @@ export const DungeonGen = {
 
     const shopTier = Math.max(1, state.maxFloor);
     state.shopItems = [
-      { item: ItemFactory.createWeapon(shopTier, null, Math.random() < 0.35 ? 'unique' : 'rare'), price: 45 + shopTier * 20, sold: false },
+      { item: ItemFactory.createWeapon(shopTier, null, Math.random() < BONUS_UNIQUE_RATE ? 'unique' : 'rare'), price: 45 + shopTier * 20, sold: false },
       { item: ItemFactory.createFood(shopTier, 'energy'), price: 25 + shopTier * 5, sold: false },
       { item: ItemFactory.createFood(shopTier, 'ramen'), price: 25 + shopTier * 5, sold: false },
       { item: ItemFactory.createFood(shopTier, 'soup'), price: 12 + shopTier * 3, sold: false },

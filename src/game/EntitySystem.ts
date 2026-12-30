@@ -1,5 +1,5 @@
 import { BOSSES, bossForFloor, bossStats } from '../data/bosses.ts';
-import { ENEMIES, pickEnemy } from '../data/enemies.ts';
+import { ENEMIES, ENEMY_HP_SCALE, pickEnemy } from '../data/enemies.ts';
 import { getPetDef } from '../data/pets.ts';
 import type { Drop, EnemyKind, Player, SkillFx } from '../types/index.ts';
 import { AudioSystem } from './AudioSystem.ts';
@@ -68,7 +68,7 @@ export const EntitySystem = {
     const kind = forceKind && ENEMIES[forceKind] ? forceKind : pickEnemy(Math.max(1, floor));
 
     const { hp: baseHp, atk, name: _name, desc: _desc, ...base } = ENEMIES[kind];
-    const hp = Math.round(baseHp * (1 + (floor - 1) * 0.32));
+    const hp = Math.round(baseHp * (1 + (floor - 1) * 0.32) * ENEMY_HP_SCALE);
     state.enemies.push({
       ...base,
       id: this.nextEnemyId++,

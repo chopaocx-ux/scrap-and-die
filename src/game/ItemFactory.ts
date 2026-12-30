@@ -1,6 +1,6 @@
 import { AFFIXES, AFFIX_POOL, HIGH_SLOT_RATES, UNIQUE_SLOT_RATES, affixFits, affixWeight, applyAffix, modLabels, modValue, slotRates } from '../data/affixes.ts';
 import { CANS, canDrops, canIcon } from '../data/cans.ts';
-import { floorDrops, type DropTable } from '../data/drops.ts';
+import { floorDrops, legendRate, type DropTable } from '../data/drops.ts';
 import { LEGENDARY_WEAPONS } from '../data/legendaries.ts';
 import { UNIQUE_PREFIXES, WEAPON_TEMPLATES } from '../data/weapons.ts';
 import type { AffixId, Can, CanType, Element, Item, Rarity, Weapon, WeaponSpec, WeaponType } from '../types/index.ts';
@@ -104,7 +104,7 @@ export const ItemFactory = {
   createWeapon(floor = 1, forceType: WeaponType | null = null, forceRarity: Rarity | null = null, table?: DropTable): Weapon {
     const drops = table ?? floorDrops(floor);
     if (forceRarity === 'legend') return this.createLegendary(floor, drops);
-    if (!forceRarity && Math.random() < 0.015 + floor * 0.004) return this.createLegendary(floor, drops);
+    if (!forceRarity && Math.random() < legendRate(floor)) return this.createLegendary(floor, drops);
 
     const tpl = WEAPON_TEMPLATES[forceType || weighted(drops)];
     const slots = rollSlots(floor, forceRarity);

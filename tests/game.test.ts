@@ -20,7 +20,7 @@ const { InventoryDnD } = await import('../src/game/InventoryDnD.ts');
 const { CELL_PAD, FLOOR_TEST, MAP_H, MAP_W, TILE, TILE_FLOOR, TILE_RETURN, TILE_STAIRS, TILE_VOID, TILE_WALL, STORAGE_SIZE } = await import('../src/game/constants.ts');
 const { WEAPON_TEMPLATES } = await import('../src/data/weapons.ts');
 const { AFFIXES, AFFIX_POOL, affixFits, affixWeight, applyAffix, modCount, modLabels, slotRates } = await import('../src/data/affixes.ts');
-const { DROPS, DROP_RATES, dropSources, floorDrops } = await import('../src/data/drops.ts');
+const { DROPS, DROP_RATES, dropSources, floorDrops, legendRate } = await import('../src/data/drops.ts');
 const { CANS, canDrops } = await import('../src/data/cans.ts');
 const { AQUARIUM_ENEMIES, ARCADE_ENEMIES, ENEMIES, PARK_ENEMIES, FAMILIES, enemyPool, enemyWeights, pickEnemy } = await import('../src/data/enemies.ts');
 const { TOOL_ART, itemArt } = await import('../src/data/toolArt.ts');
@@ -465,6 +465,8 @@ test('3枠以上の工具は階層に関係なく出にくく、枠が多いほ�
     assert.ok(Math.abs(r.reduce((a, b) => a + b) - 1) < 1e-9);
     assert.deepEqual(r.slice(3), slotRates(1).slice(3));
     assert.ok(r[2] > r[3] && r[3] > r[4] && r[4] > r[5]);
+    const legend = legendRate(f);
+    assert.ok(legend + (1 - legend) * (1 - r[0] - r[1]) < 0.2, `${f}Fのユニークが多すぎる`);
   }
   const seen = [0, 0, 0, 0, 0, 0];
   for (let i = 0; i < 20000; i++) {
@@ -475,7 +477,7 @@ test('3枠以上の工具は階層に関係なく出にくく、枠が多いほ�
     assert.equal(w.rarity, n >= 2 ? 'unique' : n === 1 ? 'rare' : 'common');
   }
   assert.ok(seen[2] > seen[3] && seen[3] > seen[4] && seen[4] > seen[5] && seen[5] > 0, seen.join());
-  assert.ok((seen[3] + seen[4] + seen[5]) / 20000 < 0.09);
+  assert.ok((seen[3] + seen[4] + seen[5]) / 20000 < 0.04);
 });
 
 test('価値の高いモディファイアほど出にくく、重なりにくい', () => {
@@ -889,6 +891,17 @@ test('ボスのHPは以前の2倍以上ある', () => {
   }
   Object.assign(state, { bestFloor: 0 });
   writeSave();
+});
+
+test('STは1秒に18回復し、速度アップ中は速くなる', () => {
+  const p = state.player;
+  p.mp = 0;
+  step(1);
+  assert.ok(Math.abs(p.mp - 18) < 0.01);
+  p.mp = 0;
+  p.speedBuff = 5;
+  step(1);
+  assert.ok(Math.abs(p.mp - 33) < 0.01);
 });
 
 test('どのボスのどの技も、立ち止まっていれば当たる', () => {

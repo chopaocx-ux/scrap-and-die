@@ -1,5 +1,8 @@
 import type { BossKind, BossLook, BossTier } from '../types/index.ts';
 
+/** ボスの攻撃力に掛ける倍率 */
+export const BOSS_ATK_SCALE = 1.3;
+
 /** 段階ごとの威力。その階で想定するプレイヤーHPに対する割合 */
 export const BOSS_TIER_POWER: Record<BossTier, number> = { light: 0.05, mid: 0.14, heavy: 0.4 };
 
@@ -173,7 +176,7 @@ export function bossStats(kind: BossKind, floor: number) {
   const playerHp = 130 + 32 * Math.sqrt(Math.max(1, floor));
   return {
     hp: Math.ceil(Math.round(playerHit * (def.major ? 48 : 28) * def.hp) * bossHpScale(def.major)),
-    atk: Math.round(playerHp * BOSS_TIER_POWER.mid * def.atk),
+    atk: Math.round(playerHp * BOSS_TIER_POWER.mid * def.atk * BOSS_ATK_SCALE),
   };
 }
 

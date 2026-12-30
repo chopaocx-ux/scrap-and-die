@@ -13,6 +13,9 @@ export const MAP_H = GRID_ROWS * CELL_SIZE;
 /** 敵撃破・木箱破壊で回復オーブが落ちる確率 */
 export const ORB_DROP_ENEMY = 0.5;
 export const ORB_DROP_CRATE = 0.5;
+/** 1秒あたりのST回復量。BOOST は速度アップ中 */
+export const ST_REGEN = 18;
+export const ST_REGEN_BOOST = 33;
 export const BAG_SIZE = 9;
 export const STORAGE_SIZE = 30;
 export const PICKUP_RANGE = TILE * 3.5;
